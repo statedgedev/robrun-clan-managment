@@ -1,0 +1,6 @@
+{
+  "name": "clan-hq",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" }
+}
