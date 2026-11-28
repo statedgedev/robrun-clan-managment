@@ -231,6 +231,24 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
 .tier-n { font-variant-numeric: tabular-nums; padding: 1px 8px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 0.82rem; }
 .tier-n b { font-weight: 700; margin-right: 1px; }
 .tier-n.zero { opacity: 0.45; }
+.op { display: grid; gap: 10px; }
+.op-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.op-head strong { font-size: 1rem; }
+.op-list { display: grid; gap: 6px; }
+.op-btn { display: flex; gap: 8px; align-items: center; text-align: left; width: 100%; }
+.op-btn i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.op-btn .meta { margin-left: auto; font-size: 0.76rem; }
+.op-btn.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); font-weight: 600; }
+.op-more { padding-top: 8px; border-top: 1px solid var(--line); }
+.map-tools { position: relative; }
+.op-close { position: absolute; top: 8px; right: 8px; padding: 2px 8px; display: none; }
+@media (max-width: 859px) {
+  .map-tools { order: 2; }
+  .map-tools:not(.has-op) #z-tools { display: none; }
+  .map-tools.has-op { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; max-height: 70vh; max-height: 70dvh; overflow: auto; background: var(--surface); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgb(0 0 0 / 0.25);
+    padding: 14px max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  .map-tools.has-op .op-close { display: block; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -1228,35 +1246,16 @@ input[type=range] { width: 100%; }
         h('span', { class: 'pill' + (districtMeta(D).tier === 3 ? ' good' : '') }, 'Tier ' + districtMeta(D).tier));
     }
     var tools = $('#z-tools'); tools.textContent = '';
-    $('#z-tools-lab').textContent = D ? 'Paint' : 'Districts';
+    $('#z-tools-lab').textContent = D ? (M.info ? 'Settlement' : 'Settlements') : 'Districts';
+    tools.closest('.map-tools').classList.toggle('has-op', !!(D && M.info));
     if (D) {
-      tools.append(toolBtn('inspect', 'Look'));
-      paintChoices().forEach(function (o) { tools.append(toolBtn(o[0], o[0] === 'p:' + S.meId ? 'Me' : o[1], 'background:' + colorOf(ent(o[0])))); });
-      if (S.canWrite && S.meId) {
-        var es = h('select', { class: 'inline tool-sel' + (M.paint[0] === 'e' && M.paint !== 'erase' ? ' on' : ''), 'aria-label': 'Mark for an enemy clan', onchange: function (e) { if (e.target.value) { M.paint = e.target.value; renderMap(); } } },
-          h('option', { value: '' }, S.enemies.length ? 'Enemy…' : 'No enemies yet'), enemiesSorted().map(function (e) { return h('option', { value: 'e:' + e.id }, e.name); }));
-        if (M.paint[0] === 'e' && M.paint !== 'erase') es.value = M.paint;
-        tools.append(es);
-        if (S.canAdmin) {
-          var others = paintOptions().filter(function (o) { return o[0] !== 'inspect' && o[0][0] !== 'e' && !paintChoices().some(function (p) { return p[0] === o[0]; }); });
-          if (others.length) {
-            var os = h('select', { class: 'inline tool-sel' + (others.some(function (o) { return o[0] === M.paint; }) ? ' on' : ''), 'aria-label': 'Mark for someone else', onchange: function (e) { if (e.target.value) { M.paint = e.target.value; renderMap(); } } },
-              h('option', { value: '' }, 'Someone else…'), others.map(function (o) { return h('option', { value: o[0] }, o[1]); }));
-            if (others.some(function (o) { return o[0] === M.paint; })) os.value = M.paint;
-            tools.append(os);
-          }
-        }
-        tools.append(toolBtn('erase', 'Erase'), h('span', { class: 'tool-gap' }), toolBtn('home', 'Set my home'));
-      }
+      if (M.info && layoutHexes()[M.info]) tools.append(h('button', { type: 'button', class: 'small op-close', 'aria-label': 'Close', onclick: function () { M.info = null; renderMap(); } }, '✕'), ownerPicker(M.info));
     } else {
       DISTRICTS.forEach(function (d) { tools.append(h('button', { type: 'button', class: 'small', onclick: function () { M.district = d.id; M.info = null; renderMap(); } }, districtMeta(d.id).name)); });
     }
     if (!paintOptions().some(function (o) { return o[0] === M.paint; }) && M.paint !== 'erase' && M.paint !== 'home') M.paint = 'inspect';
-    $('#z-help').textContent = !D ? 'Tap a district to open it. You mark settlements inside a district, where the hexes are big enough to hit.'
-      : M.paint === 'inspect' ? 'Tap a settlement to see who holds it. Pick Me, your squad or an enemy above, then tap or drag across settlements to mark them.'
-      : M.paint === 'erase' ? 'Tap or drag to clear settlements.'
-      : M.paint === 'home' ? 'Tap the settlement where your base is.'
-      : 'Marking for ' + ent(M.paint).name + '. Tap or drag across settlements. Tap one that is already theirs to clear it.';
+    $('#z-help').textContent = !D ? 'Tap a district to open it.' : M.info ? '' : 'Tap a settlement, then pick who owns it.';
+    $('#z-help').hidden = !$('#z-help').textContent;
 
     var keys = Object.keys(lay).filter(function (k) { return !D || lay[k] === D; });
     var hqList = hq.filter(function (x) { return !D || x.d === D; }), spList = SPECIALS.filter(function (x) { return !D || x.d === D; });
@@ -1351,7 +1350,7 @@ input[type=range] { width: 100%; }
     var box = $('#z-info'); if (!box) return;
     box.textContent = '';
     var k = M.info;
-    if (!k || !layoutHexes()[k]) return;
+    if (!k || !layoutHexes()[k] || M.district) return;
     var dm = districtMeta(layoutHexes()[k]), owner = ownerOf(k);
     var head = h('div', { class: 'row-head' }, h('strong', null, hexLabel(k)), h('span', { class: 'pill' }, 'Tier ' + dm.tier));
     var who;
@@ -1430,16 +1429,46 @@ input[type=range] { width: 100%; }
     var t = e.target, k = t.getAttribute && t.getAttribute('data-k'), d = t.getAttribute && t.getAttribute('data-d');
     if (!M.district) { if (d) { M.district = d; M.info = null; renderMap(); window.scrollTo({ top: 0 }); } return; }
     if (!k) return;
-    if (M.paint === 'inspect') { M.info = k; renderMap(); return; }
-    e.preventDefault();
-    if (M.paint === 'home') {
-      if (needName()) return;
-      var lb = hexLabel(k);
-      patchMember(S.meId, { home: k }).then(function () { flash('Home set to ' + lb + '.'); }, function () { say('Could not set your home.'); });
-      M.paint = 'inspect'; M.info = k; renderMap(); return;
+    M.info = M.info === k ? null : k; renderMap();
+  }
+  // Tap a settlement, then pick its owner: you, your squad, your group, an enemy clan, or nobody.
+  function setOwner(k, v) {
+    var cur = ownerOf(k); if (!entExists(cur)) cur = null;
+    if (!canTouch(cur)) { say(ent(cur).name + ' holds that settlement. Only they can change it.'); return; }
+    if (cur === v) return;
+    M.pending[k] = v; flushMap(); renderMap();
+  }
+  function ownerPicker(k) {
+    var dm = districtMeta(layoutHexes()[k]), owner = ownerOf(k); if (!entExists(owner)) owner = null;
+    var can = S.canWrite && S.meId && mem(S.meId) && mem(S.meId).name, free = canTouch(owner);
+    var box = h('div', { class: 'op' });
+    box.append(h('div', { class: 'op-head' }, h('strong', null, hexLabel(k)), h('span', { class: 'meta' }, 'T' + dm.tier + ' · ' + money(setMin({ level: dm.tier })) + '/h')));
+    var who;
+    if (!owner) who = h('div', { class: 'meta' }, 'Nobody owns it yet.');
+    else if (owner[0] === 'e') who = h('div', null, 'Enemy: ', h('strong', null, ent(owner).name));
+    else { who = h('div', { class: 'crumbs' }); chain(owner).forEach(function (x, i) { if (i) who.append('›'); who.append(h('span', { style: x === owner ? 'font-weight:700;color:var(--ink)' : '' }, ent(x).name)); }); }
+    box.append(who);
+    var hs = homesAt(k), ts = S.targets.filter(function (t) { return t.hex === k; });
+    if (hs.length) box.append(h('div', { class: 'meta' }, 'Home of ' + hs.map(function (m) { return m.name; }).join(', ')));
+    if (ts.length) box.append(h('div', { class: 'meta' }, 'Raid target: ' + ts.map(function (t) { return t.title; }).join(', ')));
+    if (!can) return box;
+    if (!free) { box.append(h('p', { class: 'note' }, 'Only ' + ent(owner).name + ' can change this one.')); }
+    else {
+      var opts = paintChoices().map(function (o) { return [o[0], o[0] === 'p:' + S.meId ? 'Me' : o[1]]; });
+      box.append(h('div', { class: 'side-lab' }, 'Who owns it?'));
+      var list = h('div', { class: 'op-list' });
+      opts.concat(enemiesSorted().map(function (e) { return ['e:' + e.id, e.name, true]; })).forEach(function (o) {
+        list.append(h('button', { type: 'button', class: 'op-btn' + (owner === o[0] ? ' on' : ''), 'aria-pressed': String(owner === o[0]), onclick: function () { setOwner(k, owner === o[0] ? null : o[0]); } },
+          h('i', { style: 'background:' + colorOf(ent(o[0])) }), h('span', null, o[1]), o[2] ? h('span', { class: 'meta' }, 'enemy') : null));
+      });
+      box.append(list);
+      if (owner) box.append(h('button', { type: 'button', class: 'small', onclick: function () { setOwner(k, null); } }, 'Nobody owns it'));
     }
-    M.down = true;
-    applyHex(k, true);
+    var myHome = homeOf(S.meId) === k;
+    box.append(h('div', { class: 'actions op-more' },
+      h('button', { type: 'button', class: 'small', disabled: myHome, onclick: function () { if (needName()) return; patchMember(S.meId, { home: k }).catch(function () { say('Could not set your home.'); }); } }, myHome ? 'Your home' : 'Set as my home'),
+      h('button', { type: 'button', class: 'small', onclick: function () { UI.prefill = { hex: k, enemy: owner && owner[0] === 'e' ? owner.slice(2) : '' }; location.hash = '#war'; } }, 'Add raid target')));
+    return box;
   }
   function onMapMove(e) { if (!M.down) return; var k = hexAt(e); if (k) applyHex(k, false); }
   function endDrag() { if (M.down) { M.down = false; renderMap(); } }
@@ -1963,7 +1992,7 @@ input[type=range] { width: 100%; }
     var home = homeOf(S.meId);
     box.append(h('div', { class: 'group' }, h('strong', null, 'Home base'),
       h('div', { class: 'actions' }, h('span', null, home ? hexLabel(home) : 'Not set'),
-        h('button', { type: 'button', class: 'small primary', onclick: function () { M.paint = 'home'; if (home) focusHex(home); location.hash = '#map'; } }, home ? 'Move on map' : 'Pick on map'),
+        h('button', { type: 'button', class: 'small primary', onclick: function () { if (home) focusHex(home); location.hash = '#map'; } }, home ? 'Move on map' : 'Pick on map'),
         home ? h('button', { type: 'button', class: 'small', onclick: function () { save({ home: null }); } }, 'Clear') : null)));
     var myJobs = jobsOf(me);
     box.append(h('div', { class: 'group' }, h('strong', null, 'Jobs'),
