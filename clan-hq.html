@@ -249,6 +249,14 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
     padding: 14px max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
   .map-tools.has-op .op-close { display: block; }
 }
+.hx.open { stroke: #fff; stroke-width: 0.9; stroke-dasharray: 1.6 1.2; }
+.key-open { background: var(--c0); outline: 1.5px dashed #fff; outline-offset: -3px; }
+.key-home { background: var(--surface) !important; border-radius: 50% !important; border: 2px solid var(--ink); }
+.op-who { font-size: 0.95rem; }
+.op-own summary { cursor: pointer; color: var(--muted); font-size: 0.86rem; padding: 4px 0; }
+.op-own[open] summary { margin-bottom: 8px; }
+.dist-btn { display: flex; justify-content: space-between; gap: 8px; }
+.map-tools #z-tools > .dist-btn { justify-content: space-between; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -1163,7 +1171,7 @@ input[type=range] { width: 100%; }
   function shown(owner) {
     if (!entExists(owner)) return null;
     if (owner[0] === 'e') return { key: owner, enemy: true };
-    var L = M.layer, k = owner;
+    var L = 1, k = owner;
     while (lvl(k) < L) {
       var p = parent(k);
       if (p === 'c' && L < 3) return { key: k, flex: true };
@@ -1208,6 +1216,7 @@ input[type=range] { width: 100%; }
 
   function buildMap(main) {
     main.append(
+      h('div', { class: 'tiles', id: 'z-score' }),
       h('section', { class: 'panel' + (M.full ? ' full' : ''), id: 'z-panel' },
         h('div', { class: 'row-head' }, h('h2', { id: 'z-title' }, 'Map'), h('div', { class: 'toolbar', id: 'z-nav' })),
         h('div', { class: 'map-layout' },
@@ -1218,9 +1227,7 @@ input[type=range] { width: 100%; }
             h('p', { class: 'note', id: 'z-help' })),
           h('div', { class: 'map-side map-legend' },
             h('div', { id: 'z-info' }),
-            h('div', { class: 'side-lab' }, 'Colour by'),
-            h('div', { class: 'toolbar' }, h('div', { class: 'seg', id: 'z-layer' }),
-              h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: M.bases !== false, onchange: function (e) { M.bases = e.target.checked; renderMap(); } }), 'Show homes')),
+            h('div', { class: 'side-lab' }, 'Key'),
             h('div', { class: 'key', id: 'z-key' })))),
       h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Districts'), h('span', { class: 'meta' }, 'Tap a name to open it')), h('div', { class: 'table-scroll', id: 'z-districts' })),
       S.canAdmin ? h('section', { class: 'panel' }, h('h2', null, 'Map setup'),
@@ -1251,10 +1258,13 @@ input[type=range] { width: 100%; }
     if (D) {
       if (M.info && layoutHexes()[M.info]) tools.append(h('button', { type: 'button', class: 'small op-close', 'aria-label': 'Close', onclick: function () { M.info = null; renderMap(); } }, '✕'), ownerPicker(M.info));
     } else {
-      DISTRICTS.forEach(function (d) { tools.append(h('button', { type: 'button', class: 'small', onclick: function () { M.district = d.id; M.info = null; renderMap(); } }, districtMeta(d.id).name)); });
+      DISTRICTS.forEach(function (d) {
+        var n = Object.keys(lay).filter(function (k) { var o = ownerOf(k); return lay[k] === d.id && entExists(o) && o[0] !== 'e'; }).length, tot = Object.keys(lay).filter(function (k) { return lay[k] === d.id; }).length;
+        tools.append(h('button', { type: 'button', class: 'small dist-btn', onclick: function () { M.district = d.id; M.info = null; renderMap(); } }, h('span', null, districtMeta(d.id).name, h('span', { class: 'meta' }, ' T' + d.tier)), h('span', { class: 'meta' }, n + '/' + tot)));
+      });
     }
     if (!paintOptions().some(function (o) { return o[0] === M.paint; }) && M.paint !== 'erase' && M.paint !== 'home') M.paint = 'inspect';
-    $('#z-help').textContent = !D ? 'Tap a district to open it.' : M.info ? '' : 'Tap a settlement, then pick who owns it.';
+    $('#z-help').textContent = !D ? 'Tap a district to open it.' : M.info ? '' : 'Tap a settlement to see who lives there, or to set your home.';
     $('#z-help').hidden = !$('#z-help').textContent;
 
     var keys = Object.keys(lay).filter(function (k) { return !D || lay[k] === D; });
@@ -1288,7 +1298,8 @@ input[type=range] { width: 100%; }
       var owner = ownerOf(k), sh = shown(owner);
       if (sh) { var ck = sh.flex ? 'flex' : sh.key; counts[ck] = (counts[ck] || 0) + 1; }
       var mine = sh && !sh.enemy && !sh.flex && !sh.above && mineChain.indexOf(sh.key) >= 0;
-      var cls = 'hx' + (sh && sh.enemy ? ' enemy' : '') + (mine ? ' mine' : '') + (M.info === k ? ' info' : '') + (sh ? ' own' : '');
+      var open = sh && !sh.enemy && !homesAt(k).length;
+      var cls = 'hx' + (sh && sh.enemy ? ' enemy' : '') + (mine ? ' mine' : '') + (M.info === k ? ' info' : '') + (sh ? ' own' : '') + (open ? ' open' : '');
       g.append(sv('polygon', { points: hexPts(p[0], p[1], HS * 0.95), 'data-k': k, 'data-d': d, class: cls, style: 'fill:' + hexFill(sh, tier) }));
       if (D) { var nt = sv('text', { x: p[0].toFixed(1), y: (p[1] + 2.4).toFixed(1), class: 'hnum' + (sh ? ' on' : '') }); nt.textContent = String(settlementNo(k)); labels.append(nt); }
     });
@@ -1310,13 +1321,8 @@ input[type=range] { width: 100%; }
       var t = sv('text', { x: c[0].toFixed(1), y: (c[1] - HS * 1.6).toFixed(1), class: 'dlab' }); t.textContent = dm.name; labels.append(t);
       var t2 = sv('text', { x: c[0].toFixed(1), y: (c[1] + HS * 2.6).toFixed(1), class: 'dsub' }); t2.textContent = 'Tier ' + dm.tier + (entExists(dm.holder) ? ' · ' + ent(dm.holder).tag : ''); labels.append(t2);
     });
-    Object.keys(targetsBy).forEach(function (k) {
-      if (!lay[k] || (D && lay[k] !== D)) return;
-      var p = cellXY(k);
-      marks.append(sv('circle', { cx: p[0], cy: p[1], r: HS * 0.55, class: 'tgt' }));
-    });
     svg.append(labels); svg.append(marks);
-    if (M.bases !== false) {
+    {
       var bases = sv('g', { 'pointer-events': 'none' }), byHex = {};
       named().forEach(function (m) { var hm = homeOf(m.id); if (hm && (!D || lay[hm] === D)) (byHex[hm] = byHex[hm] || []).push(m); });
       Object.keys(byHex).forEach(function (k) {
@@ -1333,18 +1339,34 @@ input[type=range] { width: 100%; }
     wrap.textContent = '';
     wrap.append(svg);
 
-    var seg = $('#z-layer'); seg.textContent = '';
-    LEVELS.forEach(function (Lb, i) { seg.append(h('button', { type: 'button', 'aria-pressed': String(M.layer === i), onclick: function () { M.layer = i; renderMap(); } }, Lb)); });
     var key = $('#z-key'); key.textContent = '';
-    Object.keys(counts).sort(function (a, b2) { return counts[b2] - counts[a]; }).forEach(function (k) {
-      if (k === 'flex') { key.append(h('span', null, h('i', { style: swatchStyle({ flex: true }) }), 'Players not in a ' + LEVELS[M.layer].toLowerCase() + ' · ' + counts[k])); return; }
-      key.append(h('span', null, h('i', { style: swatchStyle({ key: k, above: k[0] !== 'e' && lvl(k) > M.layer, enemy: k[0] === 'e' }) }), tagEl(k), ent(k).name + ' · ' + counts[k]));
-    });
-    if (!Object.keys(counts).length) key.append(h('span', { class: 'meta' }, D ? 'Nothing marked in ' + districtMeta(D).name + ' yet.' : 'No settlements marked yet.'));
-    if (Object.keys(targetsBy).length) key.append(h('span', null, h('i', { class: 'tgt-key' }), 'Raid target'));
+    var ours = Object.keys(counts).filter(function (k) { return k[0] !== 'e'; }).sort(function (a, b2) { return counts[b2] - counts[a]; });
+    var theirs = Object.keys(counts).filter(function (k) { return k[0] === 'e'; }).sort(function (a, b2) { return counts[b2] - counts[a]; });
+    ours.forEach(function (k) { key.append(h('span', null, h('i', { style: swatchStyle(k === 'flex' ? { flex: true } : { key: k, above: lvl(k) > 1 }) }), k === 'flex' ? 'Not in a squad' : ent(k).name, h('span', { class: 'meta' }, ' ' + counts[k]))); });
+    theirs.forEach(function (k) { key.append(h('span', null, h('i', { style: 'background:' + colorOf(ent(k)) }), ent(k).name, h('span', { class: 'meta' }, ' enemy · ' + counts[k]))); });
+    key.append(h('span', null, h('i', { class: 'key-open' }), 'Ours, nobody lives there'), h('span', null, h('i', { class: 'key-home' }), 'Someone lives here'));
+    renderScore();
     renderInfo();
     renderDistricts();
     renderSetup();
+  }
+  function renderScore() {
+    var box = $('#z-score'); if (!box) return;
+    var lay = layoutHexes(), all = Object.keys(lay), byT = [0, 0, 0, 0], tot = [0, 0, 0, 0], open = 0, rev = 0, enemy = 0;
+    all.forEach(function (k) {
+      var t = districtMeta(lay[k]).tier; tot[t]++;
+      var o = ownerOf(k); if (!entExists(o)) return;
+      if (o[0] === 'e') { enemy++; return; }
+      byT[t]++; rev += setMin({ level: t }); if (!homesAt(k).length) open++;
+    });
+    var owned = byT[1] + byT[2] + byT[3], players = named().length, housed = named().filter(function (m) { return homeOf(m.id); }).length;
+    box.textContent = '';
+    box.append(
+      tile('Settlements we own', fmt(owned) + ' / ' + fmt(all.length), Math.round(owned / Math.max(1, all.length) * 100) + '% of the map' + (enemy ? ' · enemies ' + fmt(enemy) : '')),
+      tile('By tier', 'T1 ' + byT[1] + ' · T2 ' + byT[2] + ' · T3 ' + byT[3], 'of ' + tot[1] + ' · ' + tot[2] + ' · ' + tot[3]),
+      tile('Settlement income', money(rev) + '/h', 'baseline rate'),
+      tile('Homes set', fmt(housed) + ' / ' + fmt(players), players - housed ? (players - housed) + ' still need a home' : 'everyone has a home'),
+      tile('Open homes', fmt(open), 'ours, nobody lives there'));
   }
   function renderInfo() {
     var box = $('#z-info'); if (!box) return;
@@ -1443,47 +1465,32 @@ input[type=range] { width: 100%; }
     var can = S.canWrite && S.meId && mem(S.meId) && mem(S.meId).name, free = canTouch(owner);
     var box = h('div', { class: 'op' });
     box.append(h('div', { class: 'op-head' }, h('strong', null, hexLabel(k)), h('span', { class: 'meta' }, 'T' + dm.tier + ' · ' + money(setMin({ level: dm.tier })) + '/h')));
-    var who;
-    if (!owner) who = h('div', { class: 'meta' }, 'Nobody owns it yet.');
-    else if (owner[0] === 'e') who = h('div', null, 'Enemy: ', h('strong', null, ent(owner).name));
-    else { who = h('div', { class: 'crumbs' }); chain(owner).forEach(function (x, i) { if (i) who.append('›'); who.append(h('span', { style: x === owner ? 'font-weight:700;color:var(--ink)' : '' }, ent(x).name)); }); }
-    box.append(who);
-    var hs = homesAt(k), ts = S.targets.filter(function (t) { return t.hex === k; });
-    if (hs.length) box.append(h('div', { class: 'meta' }, 'Home of ' + hs.map(function (m) { return m.name; }).join(', ')));
-    if (ts.length) box.append(h('div', { class: 'meta' }, 'Raid target: ' + ts.map(function (t) { return t.title; }).join(', ')));
+    var hs = homesAt(k);
+    box.append(h('div', { class: 'op-who' }, hs.length ? [h('span', { class: 'meta' }, 'Lives here: '), hs.map(function (m, i) { return h('span', null, i ? ', ' : '', h('b', null, m.name), squadOf(m.id) ? h('span', { class: 'meta' }, ' (' + squadOf(m.id).name + ')') : null); })] : h('span', { class: 'meta' }, 'Nobody from the clan lives here.')));
+    var ownerLine;
+    if (!owner) ownerLine = h('span', { class: 'meta' }, 'Owner not set');
+    else if (owner[0] === 'e') ownerLine = h('span', null, h('span', { class: 'meta' }, 'Owned by enemy '), h('b', null, ent(owner).name));
+    else ownerLine = h('span', null, h('span', { class: 'meta' }, 'Owned by '), h('b', null, ent(owner).name));
+    box.append(h('div', null, ownerLine), h('div', { class: 'meta' }, 'Living here needs a Land Plot Title L' + dm.tier + '.'));
     if (!can) return box;
-    if (!free) { box.append(h('p', { class: 'note' }, 'Only ' + ent(owner).name + ' can change this one.')); }
+    var myHome = homeOf(S.meId) === k;
+    box.append(h('button', { type: 'button', class: myHome ? '' : 'primary', disabled: myHome, onclick: function () { if (needName()) return; patchMember(S.meId, { home: k }).catch(function () { say('Could not set your home.'); }); } }, myHome ? 'You live here' : 'I live here'));
+    var det = h('details', { class: 'op-own' }, h('summary', null, owner ? 'Change owner' : 'Set owner'));
+    if (!free) det.append(h('p', { class: 'note' }, 'Only ' + ent(owner).name + ' can change this one.'));
     else {
-      var opts = paintChoices().map(function (o) { return [o[0], o[0] === 'p:' + S.meId ? 'Me' : o[1]]; });
-      box.append(h('div', { class: 'side-lab' }, 'Who owns it?'));
       var list = h('div', { class: 'op-list' });
-      opts.concat(enemiesSorted().map(function (e) { return ['e:' + e.id, e.name, true]; })).forEach(function (o) {
+      paintChoices().map(function (o) { return [o[0], o[0] === 'p:' + S.meId ? 'Me' : o[1]]; }).concat(enemiesSorted().map(function (e) { return ['e:' + e.id, e.name, true]; })).forEach(function (o) {
         list.append(h('button', { type: 'button', class: 'op-btn' + (owner === o[0] ? ' on' : ''), 'aria-pressed': String(owner === o[0]), onclick: function () { setOwner(k, owner === o[0] ? null : o[0]); } },
           h('i', { style: 'background:' + colorOf(ent(o[0])) }), h('span', null, o[1]), o[2] ? h('span', { class: 'meta' }, 'enemy') : null));
       });
-      box.append(list);
-      if (owner) box.append(h('button', { type: 'button', class: 'small', onclick: function () { setOwner(k, null); } }, 'Nobody owns it'));
+      if (owner) list.append(h('button', { type: 'button', class: 'small', onclick: function () { setOwner(k, null); } }, 'Clear owner'));
+      det.append(list);
     }
-    var myHome = homeOf(S.meId) === k;
-    box.append(h('div', { class: 'actions op-more' },
-      h('button', { type: 'button', class: 'small', disabled: myHome, onclick: function () { if (needName()) return; patchMember(S.meId, { home: k }).catch(function () { say('Could not set your home.'); }); } }, myHome ? 'Your home' : 'Set as my home'),
-      h('button', { type: 'button', class: 'small', onclick: function () { UI.prefill = { hex: k, enemy: owner && owner[0] === 'e' ? owner.slice(2) : '' }; location.hash = '#war'; } }, 'Add raid target')));
+    box.append(det);
     return box;
   }
-  function onMapMove(e) { if (!M.down) return; var k = hexAt(e); if (k) applyHex(k, false); }
-  function endDrag() { if (M.down) { M.down = false; renderMap(); } }
-  function applyHex(k, first) {
-    if (!layoutHexes()[k]) return;
-    var cur = ownerOf(k);
-    if (!entExists(cur)) cur = null;
-    if (first) M.action = M.paint === 'erase' || cur === M.paint ? null : M.paint;
-    if (!canTouch(cur)) { if (first) say(ent(cur).name + ' holds that settlement. Only they can change it.'); return; }
-    if (cur === M.action) return;
-    M.pending[k] = M.action;
-    var poly = document.querySelector('#hexmap polygon[data-k="' + k + '"]');
-    if (poly) { var sh = shown(M.action); poly.style.fill = hexFill(sh, districtMeta(layoutHexes()[k]).tier); poly.classList.toggle('enemy', !!(sh && sh.enemy)); }
-    clearTimeout(M.timer); M.timer = setTimeout(flushMap, 600);
-  }
+  function onMapMove() {}
+  function endDrag() { M.down = false; }
   async function flushMap() {
     clearTimeout(M.timer);
     if (!Object.keys(M.pending).length) return;
