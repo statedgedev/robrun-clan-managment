@@ -599,7 +599,7 @@ input[type=range] { width: 100%; }
     return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
   function say(text) { UI.msg = text; var m = $('#msg'); if (m) { m.textContent = text; m.hidden = !text; } }
-  function flash(text) { say(text); setTimeout(function () { if (UI.msg === text) say(''); }, 2200); }
+  function flash() { /* success notices are not shown; only errors appear in the banner */ }
   function touch(e) { e.target.dataset.dirty = '1'; }
   function lbl(id, text, control, cls) { return h('label', { for: id, class: cls || '' }, text, control); }
   function inp(id, type, ph, extra) {
@@ -1134,22 +1134,16 @@ input[type=range] { width: 100%; }
     if (s) out.push(['s:' + s.id, s.name]);
     var g = groupOfSquad(s);
     if (g) out.push(['g:' + g.id, g.name]);
-    if (S.canAdmin) out.push(['c', S.config.clanName || 'Clan']);
     return out;
   }
   function paintOptions() {
     var out = [['inspect', 'Look']].concat(paintChoices());
     enemiesSorted().forEach(function (e) { out.push(['e:' + e.id, 'Enemy: ' + e.name]); });
-    if (S.canAdmin) {
-      groupsSorted().forEach(function (x) { if (!out.some(function (o) { return o[0] === 'g:' + x.id; })) out.push(['g:' + x.id, 'Group: ' + x.name]); });
-      squadsSorted().forEach(function (x) { if (!out.some(function (o) { return o[0] === 's:' + x.id; })) out.push(['s:' + x.id, 'Squad: ' + x.name]); });
-      named().forEach(function (m) { if (!out.some(function (o) { return o[0] === 'p:' + m.id; })) out.push(['p:' + m.id, 'Player: ' + m.name]); });
-    }
     return out;
   }
   function canTouch(cur) {
     if (!S.canWrite || !S.meId) return false;
-    if (!cur || !entExists(cur) || S.canAdmin || cur[0] === 'e') return true;
+    if (!cur || !entExists(cur) || cur[0] === 'e') return true;
     return paintChoices().some(function (o) { return o[0] === cur; });
   }
   function shown(owner) {
@@ -1386,15 +1380,13 @@ input[type=range] { width: 100%; }
         var top = o[0] === 'e' ? o : 'c'; tally[top] = (tally[top] || 0) + 1; if (top === 'c') ours++;
       });
       var enemyTop = Object.keys(tally).filter(function (x) { return x[0] === 'e'; }).sort(function (a, b) { return tally[b] - tally[a]; });
-      var living = named().filter(function (m) { var hm = homeOf(m.id); return hm && lay[hm] === d.id; });
       return [h('button', { type: 'button', class: 'linkbtn', onclick: function () { M.district = d.id; M.info = null; renderMap(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, dm.name), h('span', { class: 'pill' + (d.tier === 3 ? ' good' : '') }, 'T' + d.tier), fmt(total),
-        living.length ? h('span', { class: 'meta', style: 'color:var(--ink)' }, living.map(function (m) { return m.name; }).join(', ')) : '–',
         h('span', null, fmt(ours), total ? h('span', { class: 'meta' }, ' (' + Math.round(ours / total * 100) + '%)') : null),
         enemyTop.length ? h('span', { class: 'chips' }, enemyTop.slice(0, 3).map(function (x) { return h('span', { class: 'chip' }, tagEl(x), String(tally[x])); })) : '–',
         entExists(dm.holder) ? h('span', null, tagEl(dm.holder), ' ', ent(dm.holder).name) : h('span', { class: 'meta' }, 'Unknown')];
     });
     box.textContent = '';
-    box.append(tbl(['District', 'Tier', N('Settlements'), 'Bases', N('Ours'), 'Enemy presence', 'District holder'], rows));
+    box.append(tbl(['District', 'Tier', N('Settlements'), N('Ours'), 'Enemy presence', 'District holder'], rows));
   }
   function holderOpts() {
     return [['', 'Unknown / nobody'], ['c', 'Us (' + (S.config.clanName || 'Clan') + ')']].concat(groupsSorted().map(function (g) { return ['g:' + g.id, 'Us: ' + g.name]; })).concat(enemiesSorted().map(function (e) { return ['e:' + e.id, 'Enemy: ' + e.name]; }));
@@ -1460,7 +1452,7 @@ input[type=range] { width: 100%; }
     var cur = ownerOf(k);
     if (!entExists(cur)) cur = null;
     if (first) M.action = M.paint === 'erase' || cur === M.paint ? null : M.paint;
-    if (!canTouch(cur)) { if (first) say(ent(cur).name + ' holds that settlement. Only they or a clan editor can change it.'); return; }
+    if (!canTouch(cur)) { if (first) say(ent(cur).name + ' holds that settlement. Only they can change it.'); return; }
     if (cur === M.action) return;
     M.pending[k] = M.action;
     var poly = document.querySelector('#hexmap polygon[data-k="' + k + '"]');
