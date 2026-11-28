@@ -226,6 +226,11 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
 .acc-av { width: 32px; height: 32px; border-radius: 8px; }
 .signout { background: transparent; color: var(--side-muted); border-color: var(--side-line); }
 .signout:hover:not(:disabled) { background: var(--side-2); color: var(--side-ink); }
+.bp-pop { position: absolute; z-index: 5; display: grid; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px -8px rgb(16 24 40 / 0.35); text-align: left; }
+.bp-pop .row-head { flex-wrap: nowrap; }
+.bp-pop strong { min-width: 0; overflow-wrap: anywhere; }
+.bp-pop-x { padding: 2px 8px; min-height: 0; }
+.chip.me { border-color: var(--good); background: var(--good-bg); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -2177,8 +2182,8 @@ input[type=range] { width: 100%; }
       }
       var it = n.item, own = ownersOf(it), st = bpStatus(it), mine = own.some(function (m) { return m.id === S.meId; }), wants = wantsOf(it.id).length;
       box.append(h('button', { type: 'button', class: 'bpn ' + st + (UI.bpSel === it.id ? ' sel' : '') + (mine ? ' mine' : '') + (bpNarrowed() && !bpMatches(it) ? ' dim' : ''), style: style, 'aria-label': it.name + ', ' + (st === 'missing' ? 'nobody has it' : own.length + ' owners'),
-        'aria-pressed': String(mine), title: (own.length ? 'Owned by ' + own.map(function (m) { return m.name; }).join(', ') : 'Nobody has it yet') + (S.canWrite && S.meId ? ' · tap to ' + (mine ? 'untick' : 'tick') + ' yours' : ''),
-        onclick: function () { if (S.canWrite && S.meId) toggleOwn(it); } },
+        'aria-expanded': String(UI.bpSel === it.id),
+        onclick: function (ev) { ev.stopPropagation(); UI.bpSel = UI.bpSel === it.id ? null : it.id; renderBpTree(); } },
         h('span', { class: 'bpn-ic t' + bpRarity(it), title: RARITY_NAME[bpRarity(it)] }, iconEl(it, 24)),
         h('div', { class: 'bpn-t' },
           h('div', { class: 'bpn-name' }, String(it.name).replace(/ Title (L\d)$/, ' $1')),
@@ -2186,8 +2191,21 @@ input[type=range] { width: 100%; }
         h('span', { class: 'bpn-own' }, own.length ? String(own.length) : '–'),
         wants ? h('span', { class: 'bpn-want', title: wants + ' want it' }, '!') : null));
     });
+    // Tapping a blueprint opens a small card: who has it, and a button to tick your own.
+    var selNode = UI.bpSel && L.nodes[Object.keys(L.nodes).filter(function (k) { var n = L.nodes[k]; return n.item && n.item.id === UI.bpSel; })[0]];
+    if (selNode) {
+      var si = selNode.item, sp = pos(selNode), sown = ownersOf(si), smine = sown.some(function (m) { return m.id === S.meId; }), PW = 260;
+      var left = Math.max(0, Math.min(sp.x, width - PW)), below = true;
+      box.style.height = Math.max(height, sp.y + H + 190) + 'px';
+      box.append(h('div', { class: 'bp-pop', style: 'left:' + left + 'px;width:' + PW + 'px;' + (below ? 'top:' + (sp.y + H + 6) + 'px' : 'bottom:' + (height - sp.y + 6) + 'px'), onclick: function (ev) { ev.stopPropagation(); } },
+        h('div', { class: 'row-head' }, h('strong', null, si.name), h('button', { type: 'button', class: 'small bp-pop-x', 'aria-label': 'Close', onclick: function () { UI.bpSel = null; renderBpTree(); } }, '✕')),
+        h('div', { class: 'meta' }, RARITY_NAME[bpRarity(si)] + ' · ' + costText(si)),
+        sown.length ? h('div', { class: 'chips' }, sown.map(function (m) { return h('span', { class: 'chip' + (m.id === S.meId ? ' me' : '') }, m.name + (m.id === S.meId ? ' (you)' : '')); })) : h('div', { class: 'meta' }, 'Nobody in the clan has it yet.'),
+        S.canWrite && S.meId ? h('button', { type: 'button', class: smine ? '' : 'primary', onclick: function () { toggleOwn(si); } }, smine ? 'Untick, I don\'t have it' : 'I have it') : null));
+    }
     wrap.textContent = '';
     wrap.append(box);
+    if (!UI.bpCloser) { UI.bpCloser = true; document.addEventListener('click', function (ev) { if (UI.bpSel && !(ev.target.closest && ev.target.closest('.bp-pop, .bpn'))) { UI.bpSel = null; renderBpTree(); } }); }
 
   }
 
@@ -2222,7 +2240,7 @@ input[type=range] { width: 100%; }
               h('span', null, h('i', { class: 'lg missing' }), 'Nobody has it'), h('span', null, h('i', { class: 'lg single' }), '1–2 owners'), h('span', null, h('i', { class: 'lg covered' }), '3+ owners (covered)'),
               h('span', null, h('i', { class: 'swatch r1' }), 'Uncommon'), h('span', null, h('i', { class: 'swatch r2' }), 'Epic'), h('span', null, h('i', { class: 'swatch r3' }), 'Legendary'),
               h('span', null, h('i', { class: 'lg ghost' }), 'Cheaper step, not tracked'), h('span', null, 'Price = research · number = owners')),
-            h('p', { class: 'note' }, 'Tap a blueprint to tick it as yours (the steps before it get ticked too). Tap again to untick. Hover to see who has it.'),
+            h('p', { class: 'note' }, 'Tap a blueprint to see who has it and to tick it as yours (the steps before it get ticked too).'),
             h('div', { class: 'bpt-scroll', id: 'bp-tree' }),
             h('div', { id: 'bp-list' })),
           h('p', { class: 'note' }, 'Tier = the district level where it is sold. Colour = in-game rarity. Covered = at least 3 players have it. Costs come from community game data and can lag behind updates. Plot rent is paid with a Land Plot Title of that district level.'),
@@ -2254,9 +2272,7 @@ input[type=range] { width: 100%; }
       affected = all.filter(function (c) { return drop[c.id] && list.some(function (b) { return bpMatch(b, c); }); });
       list = list.filter(function (b) { return !all.some(function (c) { return drop[c.id] && bpMatch(b, c); }); });
     }
-    patchMember(S.meId, { blueprints: list }).then(function () {
-      if (affected.length > 1) flash(has ? 'Also unticked ' + affected.filter(function (x) { return x !== item; }).map(function (x) { return x.name; }).join(', ') + ', since they build on it.' : 'Also ticked ' + affected.slice(1).map(function (x) { return x.name; }).join(', ') + ', which come before it.');
-    }, function () { say('Could not save that.'); });
+    patchMember(S.meId, { blueprints: list }).catch(function () { say('Could not save that.'); });
   }
   function setPlan(item, patch) {
     var ref = S.db.doc('bpplan/' + item.id);
