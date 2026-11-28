@@ -95,3 +95,31 @@ export function send(res, status, obj) {
   res.setHeader('Cache-Control', 'no-store');
   res.status(status).json(obj);
 }
+
+/* ---------- Steam names and avatars ---------- */
+// Uses the Steam Web API when STEAM_API_KEY is set, otherwise the public profile XML (no key needed).
+export async function steamProfile(sid) {
+  try {
+    if (process.env.STEAM_API_KEY) {
+      const r = await fetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(process.env.STEAM_API_KEY)}&steamids=${sid}`);
+      const p = (((await r.json()).response || {}).players || [])[0];
+      if (p) return { name: String(p.personaname || '').slice(0, 40), avatar: String(p.avatarmedium || '') };
+    }
+    const r = await fetch(`https://steamcommunity.com/profiles/${sid}/?xml=1`, { headers: { 'User-Agent': 'ClanHQ/1.0' } });
+    const x = await r.text();
+    const pick = (tag) => { const m = x.match(new RegExp('<' + tag + '>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</' + tag + '>')); return m ? m[1].trim() : ''; };
+    const name = pick('steamID'), avatar = pick('avatarMedium');
+    if (name || avatar) return { name: name.slice(0, 40), avatar: /^https:\/\//.test(avatar) ? avatar : '' };
+  } catch {}
+  return null;
+}
+// Fill in missing or day-old names/avatars for these Steam IDs; returns the updated profile map.
+export async function refreshProfiles(ids, P) {
+  const stale = ids.filter((id) => !P[id] || !P[id].name || !P[id].at || Date.now() - P[id].at > 864e5).slice(0, 25);
+  if (!stale.length) return P;
+  const got = await Promise.all(stale.map((id) => steamProfile(id)));
+  const cmds = [];
+  stale.forEach((id, i) => { if (got[i]) { P[id] = { ...(P[id] || {}), ...got[i], at: Date.now() }; cmds.push(['HSET', 'profiles', id, JSON.stringify(P[id])]); } });
+  if (cmds.length) await pipeline(cmds);
+  return P;
+}

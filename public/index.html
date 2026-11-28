@@ -1925,7 +1925,7 @@ input[type=range] { width: 100%; }
     try { j = action ? await S.access.act(action, sid) : await S.access.list(); }
     catch (e) { say(e.message === 'cannot_change_owner' ? 'The owner set in Vercel cannot be removed here.' : 'Could not update access.'); return; }
     box.textContent = '';
-    function who(p) { return h('div', { class: 'acc-who' }, p.avatar && /^https:\/\//.test(p.avatar) ? h('img', { src: p.avatar, alt: '', class: 'acc-av' }) : h('span', { class: 'ava', style: 'background:var(--c9)' }, String(p.name || '?').slice(0, 1).toUpperCase()), h('div', null, h('div', { style: 'font-weight:600' }, p.name || 'Unknown'), h('div', { class: 'meta' }, p.sid))); }
+    function who(p) { return h('div', { class: 'acc-who' }, p.avatar && /^https:\/\//.test(p.avatar) ? h('img', { src: p.avatar, alt: '', class: 'acc-av' }) : h('span', { class: 'ava', style: 'background:var(--c9)' }, String(p.name || '?').slice(0, 1).toUpperCase()), h('div', null, h('div', { style: 'font-weight:600' }, p.name || (mem(p.sid) || {}).name || 'Unknown'), h('div', { class: 'meta' }, ((mem(p.sid) || {}).name && p.name && mem(p.sid).name !== p.name ? 'Card: ' + mem(p.sid).name + ' · ' : '') + p.sid))); }
     if (j.pending.length) box.append(h('div', { class: 'group' }, h('strong', null, 'Waiting to get in'), h('ul', { class: 'entries' }, j.pending.map(function (p) {
       return h('li', null, who(p), h('div', { class: 'e-act' }, h('button', { type: 'button', class: 'small primary', onclick: function () { loadAccess('approve', p.sid); } }, 'Let in'), h('button', { type: 'button', class: 'small danger', onclick: function () { loadAccess('decline', p.sid); } }, 'Decline')));
     }))));
