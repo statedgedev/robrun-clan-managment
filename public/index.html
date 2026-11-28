@@ -231,6 +231,10 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
 .bp-pop strong { min-width: 0; overflow-wrap: anywhere; }
 .bp-pop-x { padding: 2px 8px; min-height: 0; }
 .chip.me { border-color: var(--good); background: var(--good-bg); }
+.tiers { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.tier-n { font-variant-numeric: tabular-nums; padding: 1px 8px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 0.82rem; }
+.tier-n b { font-weight: 700; margin-right: 1px; }
+.tier-n.zero { opacity: 0.45; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -781,6 +785,12 @@ input[type=range] { width: 100%; }
     return plotIndex;
   }
   function plotsOf(key, own) { return plotsAll().filter(function (p) { return own ? p.owner === key : isUnder(p.owner, key); }).length; }
+  // Settlements a key owns on the map; level = the district's tier.
+  function mapSets(key, own) {
+    var lay = layoutHexes();
+    return plotsAll().filter(function (p) { return own ? p.owner === key : isUnder(p.owner, key); }).map(function (p) { return { k: p.cell, level: districtMeta(lay[p.cell]).tier || 1 }; });
+  }
+  function tierCounts(list) { var c = [0, 0, 0, 0]; list.forEach(function (x) { c[x.level] = (c[x.level] || 0) + 1; }); return c; }
   function memberCalc(uid, roomsOverride) {
     var m = mem(uid) || {}, rooms = roomsOverride || m.rooms || [];
     var o = { perHarvest: 0, perHour: 0, plants: 0, r: [0, 0, 0, 0], untilWipe: 0, rooms: rooms.length };
@@ -789,9 +799,10 @@ input[type=range] { width: 100%; }
       o.perHarvest += x.perHarvest; o.perHour += x.perHour; o.plants += x.plants; o.untilWipe += x.untilWipe;
       [1, 2, 3].forEach(function (k) { o.r[k] += x.r[k]; });
     });
-    o.setPts = (m.settlements || []).reduce(function (a, s) { return a + (SET_PTS[s.level] || 1); }, 0);
-    o.setRev = (m.settlements || []).reduce(function (a, s) { return a + setMin(s); }, 0);
-    o.sets = (m.settlements || []).length;
+    var ms = mapSets('p:' + uid, true);
+    o.setPts = ms.reduce(function (a, s) { return a + (SET_PTS[s.level] || 1); }, 0);
+    o.setRev = ms.reduce(function (a, s) { return a + setMin(s); }, 0);
+    o.sets = ms.length; o.setTiers = tierCounts(ms);
     o.bpList = (m.blueprints || []).map(function (b) { return String(b.name).trim().toLowerCase(); });
     o.bps = o.bpList.length;
     var since = S.config.wipeAt ? S.config.wipeAt - 7 * 86400000 : 0;
@@ -812,6 +823,11 @@ input[type=range] { width: 100%; }
       o.setPts += x.setPts; o.setRev += x.setRev; o.sets += x.sets; o.tasks += x.tasks;
       [1, 2, 3].forEach(function (k) { o.r[k] += x.r[k]; });
       x.bpList.forEach(function (b) { o.bpNames[b] = 1; });
+    });
+    // Settlements painted for a squad or group (not a single player) count for that squad/group too.
+    if (key[0] !== 'p') mapSets(key).forEach(function (p) {
+      var ow = (S.world.owners || {})[p.k];
+      if (ow && ow[0] !== 'p') { o.setRev += setMin(p); o.setPts += SET_PTS[p.level] || 1; o.sets += 1; }
     });
     o.bps = Object.keys(o.bpNames).length;
     o.plots = plotsOf(key);
@@ -1015,7 +1031,7 @@ input[type=range] { width: 100%; }
   }
   function buildSettings() {
     return h('section', { class: 'panel' }, h('h2', null, 'Clan settings'),
-      h('p', { class: 'note' }, 'Only clan editors see this. The Federal Raid wipes every 7 days. The grow cycle and bag prices drive every weed figure (defaults: 60 minutes, $4,000 / $6,000 / $8,000). Settlement baselines default to player-reported rates: $40k/h for level 1, $250k/h for level 2, $500k/h for level 3. Real income depends on how much residents launder and spend. Leave a field empty to use the default, or override a single settlement on its owner\'s card.'),
+      h('p', { class: 'note' }, 'Only clan editors see this. The Federal Raid wipes every 7 days. The grow cycle and bag prices drive every weed figure (defaults: 60 minutes, $4,000 / $6,000 / $8,000). Settlement baselines default to player-reported rates: $40k/h for level 1, $250k/h for level 2, $500k/h for level 3. Real income depends on how much residents launder and spend. Leave a field empty to use the default. Settlements count when they are painted on the map; the district\'s tier sets the level.'),
       h('form', { class: 'entry', onsubmit: saveSettings },
         lbl('set-clanName', 'Clan name', inp('set-clanName', 'text', 'Clan HQ', { maxlength: '30' })),
         lbl('set-clanTag', 'Clan tag', inp('set-clanTag', 'text', 'TAG', { maxlength: '5' })),
@@ -1907,7 +1923,6 @@ input[type=range] { width: 100%; }
   }
   function receivesFor(uid) { return resources().map(function (r) { return dropFor(uid, r); }).filter(function (d) { return d && d.to === uid; }); }
   function buildPlayers(main) {
-    if (S.access) { main.append(h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Clan access'), h('span', { class: 'meta' }, 'Only you and other admins see this')), h('div', { id: 'acc' }, h('p', { class: 'note' }, 'Loading…')))); loadAccess(); }
     main.append(
       S.canWrite && S.meId ? h('section', { class: 'panel me-hint' }, h('div', { class: 'row-head' },
         h('div', null, h('h2', null, 'Your own card'), h('p', { class: 'note' }, 'Your card, base, blueprints and grow rooms are all on the Me tab.')),
@@ -1918,6 +1933,7 @@ input[type=range] { width: 100%; }
             h('input', { id: 'pl-q', type: 'text', class: 'inline', placeholder: 'Search name or job', 'aria-label': 'Search players', autocomplete: 'off', oninput: function () { renderPlayers(); } }),
             h('select', { id: 'pl-f', class: 'inline', 'aria-label': 'Filter players', onchange: function () { renderPlayers(); } }))),
         h('div', { id: 'pl-cards', style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px' })));
+    if (S.access) { main.append(h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Clan access'), h('span', { class: 'meta' }, 'Only admins see this')), h('div', { id: 'acc' }, h('p', { class: 'note' }, 'Loading…')))); loadAccess(); }
   }
   async function loadAccess(action, sid) {
     var box = $('#acc'); if (!box || !S.access) return;
@@ -1942,8 +1958,8 @@ input[type=range] { width: 100%; }
     var name = $('#p-name').value.trim().slice(0, 30);
     if (!name) { say('Enter your name first.'); return; }
     try {
-      await patchMember(S.meId, { name: name, online: $('#p-online').value.trim().slice(0, 40) });
-      ['p-name', 'p-online'].forEach(function (id) { delete $('#' + id).dataset.dirty; });
+      await patchMember(S.meId, { name: name });
+      ['p-name'].forEach(function (id) { delete $('#' + id).dataset.dirty; });
       flash('Card saved.');
     } catch (e) { say('Could not save your card.'); }
   }
@@ -1952,7 +1968,7 @@ input[type=range] { width: 100%; }
     var box = $('#p-extra'); if (!box) return;
     var a = document.activeElement; if (a && box.contains(a) && a.tagName === 'INPUT') return;
     var me = mem(S.meId) || {};
-    setIfIdle('p-name', me.name || ''); setIfIdle('p-online', me.online || '');
+    setIfIdle('p-name', me.name || '');
     box.textContent = '';
     if (!me.name) { box.append(h('p', { class: 'note' }, 'Save your name first, then fill in the rest.')); return; }
     function save(patch) { patchMember(S.meId, patch).catch(function () { say('Could not save that.'); }); }
@@ -1964,14 +1980,11 @@ input[type=range] { width: 100%; }
     var myJobs = jobsOf(me);
     box.append(h('div', { class: 'group' }, h('strong', null, 'Jobs'),
       h('div', { class: 'jobs' }, ROLE_TAGS.map(function (t) { var on = myJobs.indexOf(t) >= 0; return h('button', { type: 'button', class: 'job' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: function () { save({ tags: toggleIn(myJobs, t) }); } }, h('span', { class: 'job-n' }, t), h('span', { class: 'job-d' }, ROLE_INFO[t])); }))));
-    var sets = me.settlements || [];
-    box.append(h('div', { class: 'group' }, h('strong', null, 'Settlement titles you own'),
-      h('div', { class: 'chips' }, sets.length ? sets.map(function (x) { return h('span', { class: 'chip' }, x.name + ' (L' + x.level + ' · ' + money(setMin(x)) + '/h)', delBtn('st-' + x.id, '×', function () { save({ settlements: sets.filter(function (y) { return y.id !== x.id; }) }); })); }) : h('span', { class: 'meta' }, 'None')),
-      h('form', { class: 'toolbar', onsubmit: function (e) { e.preventDefault(); var n = $('#st-name').value.trim(); if (!n) return; save({ settlements: sets.concat([{ id: newId(), name: n.slice(0, 40), level: num($('#st-level').value) || 1, min: $('#st-min').value === '' ? null : num($('#st-min').value) }]) }); $('#st-name').value = ''; } },
-        h('input', { id: 'st-name', type: 'text', class: 'inline', placeholder: 'e.g. Rivertown #12', 'aria-label': 'Settlement name', maxlength: '40' }),
-        h('select', { id: 'st-level', class: 'inline', 'aria-label': 'Level' }, h('option', { value: '1' }, 'Level 1'), h('option', { value: '2' }, 'Level 2'), h('option', { value: '3' }, 'Level 3')),
-        h('input', { id: 'st-min', type: 'number', class: 'inline', min: '0', step: '1000', placeholder: 'Own $/h (optional)', 'aria-label': 'Revenue per hour for this settlement', style: 'width:170px' }),
-        h('button', { type: 'submit', class: 'small' }, 'Add'))));
+    var mySets = mapSets('p:' + S.meId, true), tc = tierCounts(mySets);
+    box.append(h('div', { class: 'group' }, h('strong', null, 'Your settlements'),
+      h('div', { class: 'chips' }, mySets.length ? mySets.map(function (x) { return h('span', { class: 'chip' }, hexLabel(x.k) + ' · T' + x.level + ' · ' + money(setMin(x)) + '/h'); }) : h('span', { class: 'meta' }, 'None yet. Paint the ones you own on the map, and they count here and in your income.')),
+      h('div', { class: 'actions' }, mySets.length ? h('span', { class: 'meta' }, 'T1 ' + tc[1] + ' · T2 ' + tc[2] + ' · T3 ' + tc[3]) : null,
+        h('button', { type: 'button', class: 'small', onclick: function () { location.hash = '#map'; } }, 'Paint on map'))));
     box.append(h('div', { class: 'group' }, h('strong', null, 'Your colour'), colorPicker('p-colors', normColor(me.color || hashColor(S.meId)), function (c) { save({ color: c }); })));
   }
   function playerCard(m) {
@@ -1991,7 +2004,7 @@ input[type=range] { width: 100%; }
       })),
       h('div', { class: 'pc-rows' },
         row('Home', home ? h('span', null, hexLabel(home), ' ', h('button', { type: 'button', class: 'small', onclick: function () { focusHex(home); location.hash = '#map'; } }, 'Map')) : 'Not set'),
-        m.online ? row('Online', m.online) : null,
+        row('Settlements', x.sets ? h('span', { class: 'tiers' }, [1, 2, 3].map(function (t) { var n = memberCalc(m.id).setTiers[t]; return h('span', { class: 'tier-n' + (n ? '' : ' zero') }, h('b', null, 'T' + t), ' ' + n); })) : h('span', { class: 'meta' }, 'None')),
         recv.length ? row('Receives', recv.map(function (d) { return d.res; }).join(', ')) : null));
   }
   function renderPlayers() {
@@ -2412,7 +2425,6 @@ input[type=range] { width: 100%; }
           h('section', { class: 'panel' }, h('h2', null, 'Your card'),
             h('form', { class: 'entry me-form', onsubmit: saveProfile },
               lbl('p-name', 'Name in the clan', inp('p-name', 'text', 'Your in-game name', { maxlength: '30' })),
-              lbl('p-online', 'Usually online', inp('p-online', 'text', 'e.g. Weekday evenings', { maxlength: '40' })),
               h('button', { class: 'primary', type: 'submit' }, 'Save')),
             h('div', { id: 'p-extra', style: 'display:grid;gap:12px' })),
           h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'You receive'), h('a', { href: '#drops', class: 'meta' }, 'Drop-offs →')), h('div', { id: 'me-recv' }))),
