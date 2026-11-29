@@ -262,6 +262,14 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
 .op-res .meta { margin-left: auto; font-size: 0.78rem; }
 #z-mode { display: flex; }
 #z-mode button { flex: 1; }
+.comp { display: grid; gap: 8px; }
+.comp-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.comp-i { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border-radius: 9px; background: var(--surface2); border: 1px solid var(--line); font-size: 0.84rem; }
+.comp-i b { font-variant-numeric: tabular-nums; }
+.comp-i .mod-ic { color: var(--good); }
+.comp-i.zero { opacity: 0.45; }
+.comp-i.zero .mod-ic { color: var(--muted); }
+.comp.compact .comp-i { padding: 3px 8px; font-size: 0.8rem; gap: 4px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -987,6 +995,25 @@ input[type=range] { width: 100%; }
     setIfIdle('set-wipe', S.config.wipeAt ? toLocalInput(S.config.wipeAt) : '');
     ['growMin', 'p1', 'p2', 'p3', 'r1', 'r2', 'r3', 'clanName', 'clanTag'].forEach(function (k) { setIfIdle('set-' + k, S.config[k] || ''); });
   }
+  // What a squad, group or the clan has built, and which jobs its players cover.
+  function compBlock(key, compact) {
+    var ms = named().filter(function (m) { return key === 'c' || isUnder('p:' + m.id, key); });
+    if (!ms.length) return null;
+    var mods = [{ k: 'grow', name: 'Grow rooms', n: ms.reduce(function (a, m) { return a + roomsOf(m); }, 0) }].concat(BASE_MODS.map(function (d) { return { k: d.k, name: d.name, n: ms.filter(function (m) { return num(baseOf(m)[d.k]) > 0; }).length }; }));
+    var jobs = ROLE_TAGS.map(function (t) { return { t: t, n: ms.filter(function (m) { return jobsOf(m).indexOf(t) >= 0; }).length }; });
+    if (compact) {
+      mods = mods.filter(function (d) { return d.n; }); jobs = jobs.filter(function (j) { return j.n; });
+      if (!mods.length && !jobs.length) return null;
+      return h('div', { class: 'comp compact' }, h('div', { class: 'comp-row' },
+        mods.map(function (d) { return h('span', { class: 'comp-i', title: d.name + ': ' + d.n }, modIcon(d.k, 15), h('b', null, String(d.n))); }),
+        jobs.map(function (j) { return h('span', { class: 'comp-i', title: ROLE_INFO[j.t] }, h('b', null, String(j.n)), h('span', null, j.t)); })));
+    }
+    return h('div', { class: 'comp' + (compact ? ' compact' : '') },
+      compact ? null : h('div', { class: 'side-lab' }, 'Buildings'),
+      h('div', { class: 'comp-row' }, mods.map(function (d) { return h('span', { class: 'comp-i' + (d.n ? '' : ' zero'), title: d.name + ': ' + d.n }, modIcon(d.k, 16), h('b', null, String(d.n)), compact ? null : h('span', null, d.name)); })),
+      compact ? null : h('div', { class: 'side-lab' }, 'Jobs'),
+      h('div', { class: 'comp-row' }, jobs.map(function (j) { return h('span', { class: 'comp-i' + (j.n ? '' : ' zero'), title: ROLE_INFO[j.t] }, h('b', null, String(j.n)), h('span', null, j.t)); })));
+  }
   function renderDetail() {
     var box = $('#detail'); if (!box) return;
     var key = S.sel, e = ent(key), o = entityCalc(key);
@@ -1003,6 +1030,7 @@ input[type=range] { width: 100%; }
       tile('Until wipe', hoursLeft() === null ? '–' : money(o.untilWipe), hoursLeft() === null ? 'no wipe date set' : wipeSub()),
       tile('Plants', fmt(o.plants), o.r[3] + ' leg · ' + o.r[2] + ' epic · ' + o.r[1] + ' unc', mixBar(o.r)),
       tile('Settlement revenue', money(o.setRev) + '/h', o.sets ? 'baseline from ' + plural(o.sets, 'settlement') + ' · ' + money(o.setRev * 24) + '/day' : 'no settlements yet')));
+    if (key[0] !== 'p') { var cb = compBlock(key); if (cb) box.append(cb); }
 
     var childKeys = [];
     if (key === 'c') { groupsSorted().forEach(function (g) { childKeys.push('g:' + g.id); }); squadsIn(null).forEach(function (s) { childKeys.push('s:' + s.id); }); }
@@ -1021,7 +1049,8 @@ input[type=range] { width: 100%; }
       box.append(h('div', { class: 'chips' },
         jobsOf(m).map(function (t) { return h('span', { class: 'pill job-pill', title: ROLE_INFO[t] }, t); }),
         s ? h('span', { class: 'chip' }, 'In ' + s.name) : h('span', { class: 'chip' }, 'Flex player')),
-        h('div', { class: 'meta' }, 'Settlements: ' + ((m.settlements || []).map(function (x) { return x.name + ' (L' + x.level + ', ' + money(setMin(x)) + '/h)'; }).join(', ') || 'none')),
+        baseChips(m) ? h('div', null, baseChips(m)) : null,
+        h('div', { class: 'meta' }, 'Settlements: ' + (mapSets('p:' + uid, true).map(function (x) { return hexLabel(x.k) + ' (T' + x.level + ')'; }).join(', ') || 'none')),
         h('div', { class: 'meta' }, 'Blueprints: ' + ((m.blueprints || []).map(function (x) { return x.name; }).join(', ') || 'none')),
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'small', onclick: function () { S.viewUid = uid; G.uid = null; location.hash = '#grow'; } }, 'Open grow rooms'),
           h('button', { type: 'button', class: 'small', onclick: function () { M.byGroup = false; location.hash = '#map'; } }, 'Show on map')));
@@ -1802,7 +1831,6 @@ input[type=range] { width: 100%; }
           h('form', { class: 'entry', onsubmit: createSquad },
             lbl('n-name', 'Squad name', inp('n-name', 'text', 'e.g. Night Shift', { maxlength: '30' })),
             lbl('n-tag', 'Tag (2–4 letters)', inp('n-tag', 'text', 'NS', { maxlength: '4' })),
-            lbl('n-focus', 'Focus', inp('n-focus', 'text', 'e.g. Legendary farms', { maxlength: '80' })),
             h('label', { class: 'check' }, h('input', { id: 'n-open', type: 'checkbox', checked: true }), 'Anyone can join'),
             h('div', { class: 'wide toolbar' }, h('span', { class: 'meta' }, 'Colour'), h('div', { id: 'n-colors' })),
             h('button', { class: 'primary', type: 'submit' }, 'Create squad'))) : null,
@@ -1830,6 +1858,7 @@ input[type=range] { width: 100%; }
     return h('div', { class: 'group', style: 'border-left:4px solid var(--' + normColor(g.color) + ');padding-left:12px' },
       h('div', { class: 'row-head' }, h('div', { class: 'e-title' }, tagEl('g:' + g.id), g.name),
         h('span', { class: 'meta' }, plural(o.members, 'player') + ' · ' + money(o.perHour) + '/h · ' + plural(o.plots, 'plot'))),
+      compBlock('g:' + g.id, true),
       h('div', { class: 'chips' }, sq.length ? sq.map(function (s) {
         return h('span', { class: 'chip' }, sqTag(s), s.name, mg ? h('button', { type: 'button', class: 'small', 'aria-label': 'Remove ' + s.name + ' from group', onclick: function () { sqSet(s, { group: '' }); } }, '×') : null);
       }) : h('span', { class: 'meta' }, 'No squads in this group yet.')),
@@ -1850,8 +1879,8 @@ input[type=range] { width: 100%; }
     try {
       await leaveSquad(S.meId);
       var roster = {}; roster[S.meId] = 'member';
-      await S.db.collection('squads').add({ name: name, tag: ($('#n-tag').value.trim() || name.slice(0, 3)).toUpperCase().slice(0, 4), color: UI.newColor, focus: $('#n-focus').value.trim().slice(0, 80), open: $('#n-open').checked, roster: roster, pending: {}, group: '', ts: Date.now() });
-      clearFields(['n-name', 'n-tag', 'n-focus']); say('');
+      await S.db.collection('squads').add({ name: name, tag: ($('#n-tag').value.trim() || name.slice(0, 3)).toUpperCase().slice(0, 4), color: UI.newColor, open: $('#n-open').checked, roster: roster, pending: {}, group: '', ts: Date.now() });
+      clearFields(['n-name', 'n-tag']); say('');
     } catch (e) { say('Could not create the squad.'); }
   }
   async function sqSet(s, patch, err) {
@@ -1908,7 +1937,8 @@ input[type=range] { width: 100%; }
     }
     return h('div', { class: 'panel', style: 'border-top:4px solid var(--' + normColor(s.color) + ');align-content:start' },
       h('div', { class: 'row-head' }, h('div', { class: 'e-title', style: 'font-family:var(--font-display);font-size:1.08rem' }, sqTag(s), s.name), h('span', { class: 'meta' }, s.open ? 'Open' : 'Invite-only')),
-      h('div', { class: 'meta' }, g ? h('span', null, 'Group: ', tagEl('g:' + g.id), ' ', g.name) : 'Not in a group', s.focus ? ' · ' + s.focus : ''),
+      h('div', { class: 'meta' }, g ? h('span', null, 'Group: ', tagEl('g:' + g.id), ' ', g.name) : 'Not in a group'),
+      compBlock('s:' + s.id, true),
       h('div', { class: 'tiles', style: 'grid-template-columns:repeat(3,minmax(0,1fr));gap:6px' }, [tile('$/h', money(o.perHour)), tile('Plants', fmt(o.plants)), tile('Plots', fmt(o.plots))].map(function (t) { t.classList.add('sm'); return t; })),
       mixBar(o.r),
       roster,
