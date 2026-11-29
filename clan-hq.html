@@ -321,6 +321,24 @@ nav.tabs a[aria-current="page"] .nav-ic { color: var(--pop); }
 .st-dot { width: 10px !important; height: 10px !important; border-radius: 50% !important; background: var(--warn); }
 .st-dot.good { background: var(--good); } .st-dot.bad { background: var(--bad); }
 .st-dot:not(.good):not(.bad):not(.warn) { background: var(--muted); }
+.me-card { display: grid; gap: 14px; }
+.me-extra { display: contents; }
+.me-card .group { border-bottom: 0; padding: 0; }
+.me-pair { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.g-sets { display: grid; gap: 10px; }
+.me-bps { display: grid; gap: 14px; }
+@media (min-width: 900px) {
+  .me-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "form jobs" "home jobs" "colour jobs"; column-gap: 32px; align-items: start; }
+  .me-card > form { grid-area: form; }
+  .me-card .g-home { grid-area: home; }
+  .me-card .g-colour { grid-area: colour; }
+  .me-card .g-jobs { grid-area: jobs; }
+  .me-card .jobs { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+  .me-pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .me-bps { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); align-items: start; }
+}
+#me-base { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+@media (min-width: 900px) { #me-base { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -2191,19 +2209,20 @@ input[type=range] { width: 100%; }
     if (!me.name) { box.append(h('p', { class: 'note' }, 'Save your name first, then fill in the rest.')); return; }
     function save(patch) { patchMember(S.meId, patch).catch(function () { say('Could not save that.'); }); }
     var home = homeOf(S.meId);
-    box.append(h('div', { class: 'group' }, h('strong', null, 'Home base'),
+    box.append(h('div', { class: 'group g-home' }, h('strong', null, 'Home base'),
       h('div', { class: 'actions' }, h('span', null, home ? hexLabel(home) : 'Not set'),
         h('button', { type: 'button', class: 'small primary', onclick: function () { if (home) focusHex(home); location.hash = '#map'; } }, home ? 'Move on map' : 'Pick on map'),
         home ? h('button', { type: 'button', class: 'small', onclick: function () { save({ home: null }); } }, 'Clear') : null)));
     var myJobs = jobsOf(me);
-    box.append(h('div', { class: 'group' }, h('strong', null, 'Jobs'),
+    box.append(h('div', { class: 'group g-jobs' }, h('strong', null, 'Jobs'),
       h('div', { class: 'jobs' }, ROLE_TAGS.map(function (t) { var on = myJobs.indexOf(t) >= 0; return h('button', { type: 'button', class: 'job' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: function () { save({ tags: toggleIn(myJobs, t) }); } }, h('span', { class: 'job-n' }, t), h('span', { class: 'job-d' }, ROLE_INFO[t])); }))));
-    var mySets = mapSets('p:' + S.meId, true), tc = tierCounts(mySets);
-    box.append(h('div', { class: 'group' }, h('strong', null, 'Your settlements'),
+    var mySets = mapSets('p:' + S.meId, true), tc = tierCounts(mySets), sb = $('#me-sets');
+    if (sb) sb.textContent = '';
+    (sb || box).append(h('div', { class: 'g-sets' },
       h('div', { class: 'chips' }, mySets.length ? mySets.map(function (x) { return h('span', { class: 'chip' }, hexLabel(x.k) + ' · T' + x.level + ' · ' + money(setMin(x)) + '/h'); }) : h('span', { class: 'meta' }, 'None yet. Paint the ones you own on the map, and they count here and in your income.')),
       h('div', { class: 'actions' }, mySets.length ? h('span', { class: 'meta' }, 'T1 ' + tc[1] + ' · T2 ' + tc[2] + ' · T3 ' + tc[3]) : null,
         h('button', { type: 'button', class: 'small', onclick: function () { location.hash = '#map'; } }, 'Paint on map'))));
-    box.append(h('div', { class: 'group' }, h('strong', null, 'Your colour'), colorPicker('p-colors', normColor(me.color || hashColor(S.meId)), function (c) { save({ color: c }); })));
+    box.append(h('div', { class: 'group g-colour' }, h('strong', null, 'Your colour'), colorPicker('p-colors', normColor(me.color || hashColor(S.meId)), function (c) { save({ color: c }); })));
   }
   function playerCard(m) {
     var s = squadOf(m.id), g = groupOfSquad(s), home = homeOf(m.id), x = entityCalc('p:' + m.id), recv = receivesFor(m.id);
@@ -2638,22 +2657,22 @@ input[type=range] { width: 100%; }
     if (!S.canWrite || !S.meId) { main.append(h('section', { class: 'panel' }, h('h2', null, 'Me'), h('p', { class: 'note' }, 'Sign in with a Claude account that the board is shared with to set up your own card.'))); return; }
     S.viewUid = S.meId;
     main.append(
-      h('div', { class: 'me-layout' },
-        h('div', { class: 'me-col' },
-          h('section', { class: 'panel' }, h('h2', null, 'Your card'),
-            h('form', { class: 'entry me-form', onsubmit: saveProfile },
-              lbl('p-name', 'Name in the clan', inp('p-name', 'text', 'Your in-game name', { maxlength: '30' })),
-              h('button', { class: 'primary', type: 'submit' }, 'Save')),
-            h('div', { id: 'p-extra', style: 'display:grid;gap:12px' })),
-          h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'You receive'), h('a', { href: '#drops', class: 'meta' }, 'Drop-offs →')), h('div', { id: 'me-recv' }))),
-        h('div', { class: 'me-col' },
-          h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Your base'), h('span', { class: 'meta' }, 'Tap what you have at your base')), h('div', { class: 'base-grid', id: 'me-base' })),
-          h('section', { class: 'panel' }, h('details', { class: 'fold', open: !!UI.meBpOpen, ontoggle: function (e) { UI.meBpOpen = e.target.open; } },
-            h('summary', null, h('h2', null, 'Your blueprints'), h('span', { class: 'meta', id: 'me-bpn' })),
-            h('div', { style: 'display:grid;gap:12px' },
-              h('input', { id: 'me-bpq', type: 'text', placeholder: 'Find a blueprint', 'aria-label': 'Find a blueprint', autocomplete: 'off', oninput: function () { renderMeBps(); } }),
-              h('p', { class: 'note' }, 'Tap to tick what you have researched. Ticking one also ticks the steps before it.'),
-              h('div', { id: 'me-bps', style: 'display:grid;gap:12px' })))))));
+      h('section', { class: 'panel' }, h('h2', null, 'Your card'),
+        h('div', { class: 'me-card' },
+          h('form', { class: 'entry me-form', onsubmit: saveProfile },
+            lbl('p-name', 'Name in the clan', inp('p-name', 'text', 'Your in-game name', { maxlength: '30' })),
+            h('button', { class: 'primary', type: 'submit' }, 'Save')),
+          h('div', { id: 'p-extra', class: 'me-extra' }))),
+      h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Your base'), h('span', { class: 'meta' }, 'Tap what you have at your base')), h('div', { class: 'base-grid', id: 'me-base' })),
+      h('div', { class: 'me-pair' },
+        h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Your settlements'), h('a', { href: '#map', class: 'meta' }, 'Map →')), h('div', { id: 'me-sets' })),
+        h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'You receive'), h('a', { href: '#drops', class: 'meta' }, 'Drop-offs →')), h('div', { id: 'me-recv' }))),
+      h('section', { class: 'panel' }, h('details', { class: 'fold', open: !!UI.meBpOpen, ontoggle: function (e) { UI.meBpOpen = e.target.open; } },
+        h('summary', null, h('h2', null, 'Your blueprints'), h('span', { class: 'meta', id: 'me-bpn' })),
+        h('div', { style: 'display:grid;gap:12px' },
+          h('input', { id: 'me-bpq', type: 'text', placeholder: 'Find a blueprint', 'aria-label': 'Find a blueprint', autocomplete: 'off', oninput: function () { renderMeBps(); } }),
+          h('p', { class: 'note' }, 'Tap to tick what you have researched. Ticking one also ticks the steps before it.'),
+          h('div', { id: 'me-bps', class: 'me-bps' })))));
     buildGrow(main);
     var gv = $('#g-view'); if (gv && gv.closest('label')) gv.closest('label').hidden = true;
     var gh = main.querySelector('#g-tools') && main.querySelector('#g-tools').closest('section'); if (gh) { var t = gh.querySelector('h2'); if (t) t.textContent = 'Your grow rooms'; gh.id = 'me-grow'; }
