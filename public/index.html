@@ -274,6 +274,14 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
 .comp-i.zero { opacity: 0.45; }
 .comp-i.zero .mod-ic { color: var(--muted); }
 .comp.compact .comp-i { padding: 3px 8px; font-size: 0.8rem; gap: 4px; }
+.hx.hq.held { stroke-width: 1.6; }
+.en-add { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 6px; margin-top: 4px; }
+.en-add input { min-height: 32px; padding: 5px 8px; font-size: 0.85rem; }
+details.fold > summary { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2::before { content: '▸ '; color: var(--muted); }
+details.fold[open] > summary h2::before { content: '▾ '; }
+details.fold[open] > summary { margin-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -1268,11 +1276,13 @@ input[type=range] { width: 100%; }
             h('div', { class: 'side-lab' }, 'Show'),
             h('div', { class: 'seg', id: 'z-mode' }),
             h('div', { class: 'side-lab' }, 'Key'),
-            h('div', { class: 'key', id: 'z-key' })))),
+            h('div', { class: 'key', id: 'z-key' }),
+            h('div', { class: 'side-lab' }, 'Enemy clans'),
+            h('div', { id: 'z-enemies' })))),
       h('section', { class: 'panel' }, h('div', { class: 'row-head' }, h('h2', null, 'Districts'), h('span', { class: 'meta' }, 'Tap a name to open it')), h('div', { class: 'table-scroll', id: 'z-districts' })),
-      S.canAdmin ? h('section', { class: 'panel' }, h('h2', null, 'Map setup'),
+      S.canAdmin ? h('section', { class: 'panel' }, h('details', { class: 'fold', open: !!UI.setupOpen, ontoggle: function (e) { UI.setupOpen = e.target.open; } }, h('summary', null, h('h2', null, 'Map setup'), h('span', { class: 'meta' }, 'District names and holders · admins only')),
         h('p', { class: 'note' }, 'District positions follow community map guides. Each district has a 3-hex headquarters in the middle and 51 numbered settlements around it. The exact spot of each settlement is not published, so numbers are counted row by row from the top.'),
-        h('div', { id: 'z-setup' })) : null);
+        h('div', { id: 'z-setup' }))) : null);
   }
   function toolBtn(val, label, swatch) {
     var on = M.paint === val;
@@ -1342,7 +1352,10 @@ input[type=range] { width: 100%; }
       g.append(sv('polygon', { points: hexPts(p[0], p[1], HS * 0.95), 'data-k': k, 'data-d': d, class: cls, style: 'fill:' + hexFill(sh, tier) }));
       if (D) { var nt = sv('text', { x: p[0].toFixed(1), y: (p[1] + 2.4).toFixed(1), class: 'hnum' + (sh ? ' on' : '') }); nt.textContent = String(settlementNo(k)); labels.append(nt); }
     });
-    hqList.forEach(function (x) { g.append(sv('polygon', { points: hexPts(x.x, x.y, HS * 0.95), 'data-d': x.d, class: 'hx hq' })); });
+    hqList.forEach(function (x) {
+      var hd = districtMeta(x.d).holder, hc = entExists(hd) ? (hd === 'c' ? 'var(--pop)' : colorOf(ent(hd))) : null;
+      g.append(sv('polygon', { points: hexPts(x.x, x.y, HS * 0.95), 'data-d': x.d, class: 'hx hq' + (hc ? ' held' : ''), style: hc ? 'stroke:' + hc : null }));
+    });
     spList.forEach(function (x) {
       g.append(sv('polygon', { points: hexPts(x.x, x.y, HS * 0.95), 'data-d': x.d, class: 'hx sp' }));
       var ic = MAPICONS[x.icon] || MAPICONS.star, sz = HS * 1.05;
@@ -1387,9 +1400,36 @@ input[type=range] { width: 100%; }
     if (!ours.length && !theirs.length) key.append(h('span', { class: 'meta' }, 'Nothing marked yet.'));
     theirs.forEach(function (k) { key.append(h('span', null, h('i', { style: 'background:' + colorOf(ent(k)) }), ent(k).name, h('span', { class: 'meta' }, ' enemy · ' + counts[k]))); });
     renderScore();
+    renderMapEnemies();
     renderInfo();
     renderDistricts();
     renderSetup();
+  }
+  function renderMapEnemies() {
+    var box = $('#z-enemies'); if (!box) return;
+    var a = document.activeElement; if (a && box.contains(a) && a.tagName === 'INPUT') return;
+    box.textContent = '';
+    var owners = S.world.owners || {}, cnt = {};
+    Object.keys(owners).forEach(function (k) { var o = owners[k]; if (o && o[0] === 'e') cnt[o] = (cnt[o] || 0) + 1; });
+    var list = enemiesSorted();
+    if (list.length) box.append(h('div', { class: 'key' }, list.map(function (e) { return h('span', null, tagEl('e:' + e.id), e.name, h('span', { class: 'meta' }, ' ' + (cnt['e:' + e.id] || 0))); })));
+    else box.append(h('p', { class: 'note' }, 'No enemy clans yet.'));
+    if (!S.canWrite || !S.meId) return;
+    box.append(h('form', { class: 'en-add', onsubmit: async function (ev) {
+      ev.preventDefault();
+      if (needName()) return;
+      var tag = $('#me-etag').value.trim().toUpperCase().slice(0, 5), name = $('#me-ename').value.trim().slice(0, 30);
+      if (!tag) { say('Type the clan tag.'); return; }
+      if (S.enemies.some(function (e) { return String(e.tag).toUpperCase() === tag; })) { say(tag + ' is already on the list.'); return; }
+      var used = S.enemies.map(function (e) { return e.color; }).concat(S.squads.map(function (x) { return x.color; }), S.groups.map(function (x) { return x.color; })), pref = ['c1', 'c8', 'c3', 'c4', 'c9', 'c5', 'c7', 'c2', 'c6', 'c0'];
+      var col = pref.filter(function (c) { return used.indexOf(c) < 0; })[0] || pref[S.enemies.length % pref.length];
+      try { await S.db.collection('enemies').add({ name: name || tag, tag: tag, relation: 'war', color: col, notes: '', by: S.meId, ts: Date.now() }); $('#me-etag').value = ''; $('#me-ename').value = ''; say(''); }
+      catch (e) { say('Could not add that clan.'); }
+    } },
+      h('input', { id: 'me-etag', type: 'text', placeholder: 'Tag', maxlength: '5', 'aria-label': 'Enemy clan tag', autocomplete: 'off' }),
+      h('input', { id: 'me-ename', type: 'text', placeholder: 'Name (optional)', maxlength: '30', 'aria-label': 'Enemy clan name', autocomplete: 'off' }),
+      h('button', { type: 'submit', class: 'small' }, 'Add')),
+      h('p', { class: 'note' }, 'Added clans show up when you tap a settlement, so you can mark it as theirs.'));
   }
   var HOMES_PER = 10; // homes per settlement in the game
   function renderScore() {
