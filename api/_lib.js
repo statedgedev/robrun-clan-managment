@@ -59,7 +59,7 @@ export async function who(req) {
   const [isMember, isAdmin, prof] = await pipeline([['SISMEMBER', 'allowed', s.sid], ['SISMEMBER', 'admins', s.sid], ['HGET', 'profiles', s.sid]]);
   const admin = envAdmins().includes(s.sid) || isAdmin === 1;
   let p = {}; try { p = JSON.parse(prof || '{}'); } catch {}
-  return { sid: s.sid, admin, allowed: admin || isMember === 1, name: p.name || '', avatar: p.avatar || '' };
+  return { sid: s.sid, admin, owner: envAdmins().includes(s.sid), allowed: admin || isMember === 1, name: p.name || '', avatar: p.avatar || '' };
 }
 export function baseUrl(req) {
   const host = req.headers['x-forwarded-host'] || req.headers.host;

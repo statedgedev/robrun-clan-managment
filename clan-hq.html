@@ -339,6 +339,16 @@ nav.tabs a[aria-current="page"] .nav-ic { color: var(--pop); }
 }
 #me-base { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
 @media (min-width: 900px) { #me-base { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.newwipe { background: transparent; color: var(--side-muted); border: 1px dashed var(--side-line); }
+.newwipe:hover:not(:disabled) { background: var(--side-2); color: #ff8a7a; border-color: #ff8a7a; }
+@media (max-width: 999px) { .newwipe { display: none; } }
+.wipe-dlg { position: fixed; inset: 0; z-index: 60; background: rgb(5 8 12 / 0.6); display: grid; place-items: center; padding: 16px; }
+.wipe-card { width: min(560px, 100%); max-height: 90vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: grid; gap: 14px; box-shadow: 0 20px 60px rgb(0 0 0 / 0.4); }
+.wipe-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.wipe-cols ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.6; }
+@media (max-width: 480px) { .wipe-cols { grid-template-columns: 1fr; } }
+.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
+.danger-solid:hover:not(:disabled) { background: var(--bad); opacity: 0.9; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* tree */
@@ -2188,6 +2198,61 @@ input[type=range] { width: 100%; }
         p.sid === S.meId ? null : h('button', { type: 'button', class: 'small danger', onclick: function () { loadAccess('remove', p.sid); } }, 'Remove')]));
     }))));
   }
+  /* ---------- new wipe (owner only) ---------- */
+  function openWipe() {
+    var old = $('#wipe-dlg'); if (old) old.remove();
+    var hl = h('input', { id: 'wipe-date', type: 'datetime-local', 'aria-label': 'Next wipe' });
+    var conf = h('input', { id: 'wipe-confirm', type: 'text', placeholder: 'Type WIPE', autocomplete: 'off', 'aria-label': 'Type WIPE to confirm' });
+    var go = h('button', { type: 'button', class: 'danger-solid', disabled: true, onclick: function () { runWipe(go); } }, 'Start new wipe');
+    conf.addEventListener('input', function () { go.disabled = conf.value.trim().toUpperCase() !== 'WIPE'; });
+    var dlg = h('div', { id: 'wipe-dlg', class: 'wipe-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Start a new wipe', onclick: function (e) { if (e.target === dlg) dlg.remove(); } },
+      h('div', { class: 'wipe-card' },
+        h('h2', null, 'Start a new wipe'),
+        h('div', { class: 'wipe-cols' },
+          h('div', null, h('div', { class: 'side-lab' }, 'Cleared'), h('ul', null, ['Grow rooms and plants', 'Homes', 'Base buildings', 'Blueprints everyone has ticked', 'Who owns which settlement', 'District holders', 'Raid targets', 'Blueprint wants and buyers', 'The wipe date'].map(function (t) { return h('li', null, t); }))),
+          h('div', null, h('div', { class: 'side-lab' }, 'Kept'), h('ul', null, ['Players, names, colours and jobs', 'Squads and groups', 'Enemy clans', 'Drop-off receivers', 'District names', 'Clan access and admins'].map(function (t) { return h('li', null, t); })))),
+        S.session ? h('button', { type: 'button', class: 'small', onclick: downloadBackup }, 'Download a backup first') : null,
+        h('label', null, 'Next wipe (optional)', hl),
+        h('label', null, 'Type WIPE to confirm', conf),
+        h('p', { class: 'note', id: 'wipe-status' }),
+        h('div', { class: 'actions' }, h('button', { type: 'button', onclick: function () { dlg.remove(); } }, 'Cancel'), go)));
+    document.body.append(dlg);
+    conf.focus();
+  }
+  function downloadBackup() {
+    try {
+      var data = { at: new Date().toISOString(), config: S.config, members: S.members, squads: S.squads, groups: S.groups, world: S.world, enemies: S.enemies, targets: S.targets, drops: S.drops, bpplan: S.bpplan };
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      a.download = 'clan-hq-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.append(a); a.click(); a.remove();
+    } catch (e) { say('Could not make the backup.'); }
+  }
+  async function runWipe(btn) {
+    var st = $('#wipe-status'); btn.disabled = true;
+    function step(t) { if (st) st.textContent = t; }
+    try {
+      var ids = Object.keys(S.members);
+      for (var i = 0; i < ids.length; i++) {
+        step('Clearing players… ' + (i + 1) + '/' + ids.length);
+        var nb = {}; BASE_MODS.forEach(function (d) { nb[d.k] = 0; });
+        await S.db.doc('members/' + ids[i]).update({ rooms: [], home: null, base: nb, blueprints: [], settlements: [] });
+      }
+      step('Clearing the map…');
+      await S.db.doc('world/owners').set({ o: {} });
+      var ds = ((S.world.layout || {}).districts) || {}, patch = { districts: {} };
+      Object.keys(ds).forEach(function (k) { patch.districts[k] = Object.assign({}, ds[k], { holder: '' }); });
+      if (S.world.layoutExists) await S.db.doc('world/layout').update(patch);
+      step('Clearing raid targets and blueprint plans…');
+      for (var t = 0; t < S.targets.length; t++) await S.db.doc('targets/' + S.targets[t].id).delete();
+      var bp = Object.keys(S.bpplan);
+      for (var j = 0; j < bp.length; j++) await S.db.doc('bpplan/' + bp[j]).delete();
+      var when = $('#wipe-date') && $('#wipe-date').value ? new Date($('#wipe-date').value).getTime() : null;
+      await S.db.doc('config/main').update({ wipeAt: when && isFinite(when) ? when : null });
+      step('Done. Fresh wipe.');
+      setTimeout(function () { var d = $('#wipe-dlg'); if (d) d.remove(); }, 900);
+    } catch (e) { step('Stopped: ' + (e.message || 'could not save') + '. Run it again to finish.'); btn.disabled = false; }
+  }
   async function saveProfile(ev) {
     ev.preventDefault();
     if (!S.meId) return;
@@ -2842,6 +2907,8 @@ input[type=range] { width: 100%; }
     try { S.access = await c.use('access'); } catch (e) { S.access = null; }
     try { S.session = await c.use('session'); } catch (e) { S.session = null; }
     if (S.session && !$('#signout')) $('.hdr-right').append(h('button', { type: 'button', id: 'signout', class: 'small signout', onclick: function () { S.session.signOut(); } }, 'Sign out'));
+    S.isOwner = S.session ? !!(S.session.me() || {}).owner : S.canAdmin;
+    if (S.isOwner && !$('#newwipe')) $('.hdr-right').prepend(h('button', { type: 'button', id: 'newwipe', class: 'small newwipe', onclick: function () { openWipe(); } }, '↻ New wipe'));
     if (!S.viewUid) S.viewUid = S.meId;
     route();
     var waiting = setTimeout(function () { say('Still waiting for the clan data. It may be out of date until your connection recovers.'); }, 10000);
