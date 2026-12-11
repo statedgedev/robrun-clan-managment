@@ -1,6 +1,7 @@
 #!/bin/sh
 # Rebuilds public/index.html from clan-hq.html (the same page that runs as the Claude artifact).
 set -e
+node gen-bp.mjs || true
 cd "$(dirname "$0")"
 {
   printf '%s\n' '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'

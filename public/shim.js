@@ -119,6 +119,23 @@
   var steamIcon = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#fff"/><circle cx="15.5" cy="9" r="3" fill="none" stroke="#171a21" stroke-width="1.8"/><circle cx="8.5" cy="15.5" r="2.3" fill="#171a21"/><path d="M8.5 15.5 15.5 9" stroke="#171a21" stroke-width="1.8"/></svg>';
   function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
+  function toast(text, bad) {
+    var show = function () {
+      var t = document.createElement('div');
+      t.setAttribute('role', 'status');
+      t.textContent = text;
+      t.style.cssText = 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9999;max-width:calc(100% - 32px);padding:12px 18px;border-radius:10px;font:600 14px system-ui,sans-serif;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.3);background:' + (bad ? '#b3261e' : '#5865f2');
+      document.body.appendChild(t); setTimeout(function () { t.remove(); }, 6000);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+  }
+  async function linkDiscord(token) {
+    try {
+      var r = await fetch('/api/discord', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-chq': '1' }, body: JSON.stringify({ token: token }) });
+      var k = {}; try { k = await r.json(); } catch (e) {}
+      toast(r.ok ? 'Discord linked. You can use the buttons in Discord now.' : (k.error || 'Could not link Discord.'), !r.ok);
+    } catch (e) { toast('Could not reach the server.', true); }
+  }
   var ready = (async function () {
     var j;
     try { j = await (await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' })).json(); } catch (e) { j = { error: 'offline' }; }
@@ -150,7 +167,9 @@
       return false;
     }
     me = j;
+    var link = new URLSearchParams(location.search).get('link');
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+    if (link) linkDiscord(link);
     await pull(true); schedule();
     return true;
   })();

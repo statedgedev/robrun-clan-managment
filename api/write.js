@@ -1,6 +1,7 @@
 // One write: set (replace), update (merge) or delete a document.
 // Updates use compare-and-set so two people painting the map at once don't overwrite each other.
 import { who, redis, pipeline, pairs, COLLECTIONS, ID_RE, canWrite, deepMerge, send } from './_lib.js';
+import { refreshBoards, boardsTouched } from './_discord.js';
 
 const CAS = `local cur = redis.call('HGET', KEYS[1], ARGV[1])
 if (cur == false and ARGV[2] == '') or cur == ARGV[2] then
@@ -46,7 +47,12 @@ export default async function handler(req, res) {
       if (op === 'set') next = JSON.stringify(data);
       else if (op === 'update') { let old = {}; try { old = cur ? JSON.parse(cur) : {}; } catch {} next = JSON.stringify(deepMerge(old, data)); }
       const ver = await redis('EVAL', CAS, '1', key, id, cur == null ? '' : cur, next);
-      if (Number(ver) >= 0) return send(res, 200, { ok: true, ver: Number(ver) });
+      if (Number(ver) >= 0) {
+        // Keep the Discord boards in step with the website (skipped when no board uses this data).
+        const touched = process.env.DISCORD_BOT_TOKEN ? boardsTouched(col, op, data) : null;
+        if (touched) await Promise.race([refreshBoards(touched).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
+        return send(res, 200, { ok: true, ver: Number(ver) });
+      }
     }
     send(res, 409, { error: 'busy' });
   } catch (e) { send(res, 500, { error: e.message }); }

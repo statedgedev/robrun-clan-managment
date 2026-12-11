@@ -63,3 +63,19 @@ You'll see them under **Players → Clan access**: press **Let in**. You can als
   Only admins can change clan settings, the blueprint list and district names, or other players' cards.
 - **Changing the page.** Edit `clan-hq.html` and commit; Vercel rebuilds automatically.
 - **Signing out** is at the bottom of the menu.
+
+## Discord bot
+
+The bot runs inside this site (`api/discord.js`) and uses the same data, so changes show up on both sides.
+
+- **Boards:** `/board` posts a live Blueprints or Drop-offs board in a channel. It edits itself when anyone changes things on the website or in Discord.
+- **Buttons:** Tick mine, Who has it?, Set receiver, I'll take one.
+- **Commands:** `/bp <name>`, `/dropoff`, `/link`.
+- **Linking:** the first time someone presses a button, they get a private "Link my account" button. It opens the site, and once they're signed in their Discord is linked to their Steam login. Players removed from the clan lose write access from Discord too.
+
+Setup:
+1. Create an application at https://discord.com/developers/applications and add a bot.
+2. In Vercel, add `DISCORD_APP_ID` (Application ID), `DISCORD_PUBLIC_KEY` (Public Key) and `DISCORD_BOT_TOKEN` (Bot → Reset Token), then redeploy.
+3. Signed in as the owner, open `/api/discord?setup=1`. It registers the commands and gives you the "Add bot to server" link.
+4. In the developer portal, set **Interactions Endpoint URL** to `https://<your-site>/api/discord`.
+5. In Discord, run `/board` in your channel, once for Blueprints and once for Drop-offs, and pin both.
