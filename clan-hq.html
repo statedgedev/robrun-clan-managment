@@ -200,6 +200,8 @@ button.primary[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink
 .job.on .job-d { color: color-mix(in srgb, var(--bg) 70%, transparent); }
 .job.on:hover:not(:disabled) { background: var(--ink); opacity: 0.92; }
 
+.res-note { font-size: 12.5px; color: var(--muted); align-self: center; }
+.res-note.on { color: var(--good); font-weight: 600; }
 .pcard { align-content: start; gap: 12px; padding: 16px; }
 .pc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .pc-ava { width: 40px; height: 40px; border-radius: 12px; font-size: 1.05rem; }
@@ -871,19 +873,19 @@ input[type=range] { width: 100%; }
   function wipeSub() { var hl = hoursLeft(); return fmt(Math.round(playHoursLeft())) + 'h of play (' + PLAY_H + 'h a day)'; }
   function newTable() { return { p: [0, 0, 0, 0, 0, 0], f: 0, w: 0, u: 0 }; }
   function newRoom(n) { return { id: newId(), name: 'Grow room ' + n, res: 0, seller: '', tables: [0, 1, 2, 3, 4, 5].map(newTable) }; }
-  function tableCalc(t, room) {
+  function tableCalc(t, room, res) {
     var c = cfg(), bonus = 0;
     UPS.forEach(function (u) { if (t[u.k]) bonus += u.bonus; });
     var cycle = c.grow * Math.max(0.05, 1 - bonus);
-    var bags = 3 + (room && room.res ? 0.75 : 0), val = 0, n = 0, r = [0, 0, 0, 0];
+    var bags = 3 + (res ? 0.75 : 0), val = 0, n = 0, r = [0, 0, 0, 0];
     (t.p || []).forEach(function (k) { k = num(k); if (k > 0 && k < 4) { val += bags * c.price[k]; n++; r[k]++; } });
     var hl = playHoursLeft(), cycles = hl === null ? null : Math.floor(hl * 60 / cycle);
-    return { bonus: bonus, cycle: cycle, perHarvest: val, perHour: n ? val / (cycle / 60) : 0, plants: n, r: r, bagsLo: n * 2, bagsHi: n * (room && room.res ? 6 : 4), untilWipe: cycles === null ? 0 : cycles * val };
+    return { bonus: bonus, cycle: cycle, perHarvest: val, perHour: n ? val / (cycle / 60) : 0, plants: n, r: r, bagsLo: n * 2, bagsHi: n * (res ? 6 : 4), untilWipe: cycles === null ? 0 : cycles * val };
   }
-  function roomCalc(room) {
+  function roomCalc(room, res) {
     var o = { perHarvest: 0, perHour: 0, plants: 0, r: [0, 0, 0, 0], untilWipe: 0, upgrades: 0 };
     (room.tables || []).forEach(function (t) {
-      var x = tableCalc(t, room);
+      var x = tableCalc(t, room, res);
       o.perHarvest += x.perHarvest; o.perHour += x.perHour; o.plants += x.plants; o.untilWipe += x.untilWipe;
       [1, 2, 3].forEach(function (k) { o.r[k] += x.r[k]; });
       UPS.forEach(function (u) { if (t[u.k]) o.upgrades++; });
@@ -907,9 +909,10 @@ input[type=range] { width: 100%; }
   function tierCounts(list) { var c = [0, 0, 0, 0]; list.forEach(function (x) { c[x.level] = (c[x.level] || 0) + 1; }); return c; }
   function memberCalc(uid, roomsOverride) {
     var m = mem(uid) || {}, rooms = roomsOverride || m.rooms || [];
-    var o = { perHarvest: 0, perHour: 0, plants: 0, r: [0, 0, 0, 0], untilWipe: 0, rooms: rooms.length };
+    var res = resAt(homeOf(uid));
+    var o = { perHarvest: 0, perHour: 0, plants: 0, r: [0, 0, 0, 0], untilWipe: 0, rooms: rooms.length, res: !!res };
     rooms.forEach(function (room) {
-      var x = roomCalc(room);
+      var x = roomCalc(room, !!res);
       o.perHarvest += x.perHarvest; o.perHour += x.perHour; o.plants += x.plants; o.untilWipe += x.untilWipe;
       [1, 2, 3].forEach(function (k) { o.r[k] += x.r[k]; });
     });
@@ -1250,6 +1253,18 @@ input[type=range] { width: 100%; }
     });
   }
   function layoutHexes() { if (!LAY) buildLayout(); return LAY; }
+  // Reservoir (plant icon on the map): settlements touching it get the extra-harvest bonus.
+  var RES_NEAR = null;
+  function resAt(k) {
+    if (!k) return null;
+    if (!RES_NEAR) {
+      layoutHexes(); RES_NEAR = {};
+      SPECIALS.filter(function (x) { return x.icon === 'plant'; }).forEach(function (sp) {
+        Object.keys(CELLS).forEach(function (ck) { var c = CELLS[ck]; if (Math.hypot(c.x - sp.x, c.y - sp.y) < HS * SQ3 * 1.15) RES_NEAR[ck] = districtMeta(sp.d).name; });
+      });
+    }
+    return RES_NEAR[k] || null;
+  }
   function hqHexes() { if (!HQS) buildLayout(); return HQS; }
   function cellXY(k) { if (!CELLS) buildLayout(); var c = CELLS[k]; return c ? [c.x, c.y] : [0, 0]; }
   function districtMeta(id) {
@@ -1266,7 +1281,7 @@ input[type=range] { width: 100%; }
     tent: { d: 'M2.5 19.5h19 M4.5 19.5v-4.5a7.5 7.5 0 0 1 15 0v4.5 M9.5 19.5v-4h5v4 M8 11.5h8', name: 'Bunker' },
     case: { d: 'M3 8h18v12H3z M9 8V5h6v3 M3 13h18 M11 13v2h2v-2' },
     aid: { d: 'M5 20v-8.5C5 9 6.2 6.8 7.5 5.5 8.8 6.8 10 9 10 11.5V20z M14 20v-8.5c0-2.5 1.2-4.7 2.5-6 1.3 1.3 2.5 3.5 2.5 6V20z M5 16h5 M14 16h5', name: 'Ammunition' },
-    plant: { d: 'M12 21v-9 M12 12C8 12 5 9.5 5 5c4.5 0 7 2.5 7 7z M12 14c3.5 0 7-2.2 7-7-4.5 0-7 2.5-7 7z' },
+    plant: { d: 'M12 21v-9 M12 12C8 12 5 9.5 5 5c4.5 0 7 2.5 7 7z M12 14c3.5 0 7-2.2 7-7-4.5 0-7 2.5-7 7z', name: 'Reservoir' },
     lab: { d: 'M9 3h6 M10 3v6.5L5 18c-.6 1.1.2 2.5 1.5 2.5h11c1.3 0 2.1-1.4 1.5-2.5l-5-8.5V3 M7.3 14.5h9.4' },
     grid: { d: 'M4 5h16v14H4z M7 8h10v8H7z M7 8l10 8 M17 8 7 16', name: 'Crate' }
   };
@@ -1692,7 +1707,7 @@ input[type=range] { width: 100%; }
     if (!owner) ownerLine = h('span', { class: 'meta' }, 'Owner not set');
     else if (owner[0] === 'e') ownerLine = h('span', null, h('span', { class: 'meta' }, 'Owned by enemy '), h('b', null, ent(owner).name));
     else ownerLine = h('span', null, h('span', { class: 'meta' }, 'Owned by '), h('b', null, ent(owner).name));
-    box.append(h('div', null, ownerLine), h('div', { class: 'meta' }, 'Living here needs a Land Plot Title L' + dm.tier + '.'));
+    box.append(h('div', null, ownerLine), resAt(k) ? h('div', { class: 'res-note on' }, 'Next to a reservoir · grow bonus for everyone living here') : null, h('div', { class: 'meta' }, 'Living here needs a Land Plot Title L' + dm.tier + '.'));
     if (!can) return box;
     var myHome = homeOf(S.meId) === k, full = !myHome && hs.length >= HOMES_PER;
     box.append(h('button', { type: 'button', class: myHome || full ? '' : 'primary', disabled: myHome || full, onclick: function () { if (needName()) return; patchMember(S.meId, { home: k }).catch(function () { say('Could not set your home.'); }); } }, myHome ? 'You live here' : full ? 'Full (' + HOMES_PER + ' homes)' : 'I live here'));
@@ -1947,7 +1962,7 @@ input[type=range] { width: 100%; }
       : G.uid ? 'You are viewing ' + nm(G.uid) + "'s grow rooms. Only they and clan editors can change them." : 'Sign in to set up your grow room.';
     var x = memberCalc(G.uid, G.rooms), tl = $('#g-tiles'); tl.textContent = '';
     tl.append(tile('Plants', x.plants + ' / ' + (G.rooms.length * 36), x.r[3] + ' leg · ' + x.r[2] + ' epic · ' + x.r[1] + ' unc', mixBar(x.r)),
-      tile('Per harvest round', money(x.perHarvest), 'avg 3 bags per plant'), tile('Per hour', money(x.perHour)),
+      tile('Per harvest round', money(x.perHarvest), x.res ? 'avg 3.75 bags per plant · reservoir' : 'avg 3 bags per plant'), tile('Per hour', money(x.perHour)),
       tile('Until wipe', hoursLeft() === null ? '–' : money(x.untilWipe), hoursLeft() === null ? 'no wipe date set' : wipeSub()));
     box.textContent = '';
     if (!G.rooms.length) {
@@ -1960,7 +1975,7 @@ input[type=range] { width: 100%; }
     if (ed) box.append(h('div', null, h('button', { type: 'button', onclick: function () { editGrow(function (r) { r.push(newRoom(r.length + 1)); }); } }, 'Add another grow room')));
   }
   function roomPanel(room, ri, ed) {
-    var rc = roomCalc(room);
+    var res = resAt(homeOf(G.uid)), rc = roomCalc(room, !!res);
     var sellerSel = h('select', { class: 'inline', disabled: !ed, 'aria-label': 'Sold by', onchange: function (e) { var v = e.target.value; editGrow(function (r) { r[ri].seller = v; }); } });
     fillSelect(sellerSel, [['', 'Owner sells']].concat(memberOpts().filter(function (o) { return o[0] !== G.uid; }).map(function (o) { return [o[0], 'Sold by ' + o[1]]; })), room.seller || '');
     return h('section', { class: 'panel' },
@@ -1970,14 +1985,14 @@ input[type=range] { width: 100%; }
           onblur: function () { if (UI.deferred) setTimeout(renderGrow, 0); } }),
         h('div', { class: 'toolbar' }, h('span', { class: 'pill' }, rc.plants + '/36 plants'), h('span', { class: 'pill' }, money(rc.perHour) + '/h'), h('span', { class: 'pill' }, rc.upgrades + '/18 upgrades'))),
       h('div', { class: 'toolbar' },
-        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!room.res, disabled: !ed, onchange: function (e) { var v = e.target.checked ? 1 : 0; editGrow(function (r) { r[ri].res = v; }); } }), 'Reservoir bonus (+1–2 bags at 50%)'),
+        h('span', { class: 'res-note' + (res ? ' on' : ''), title: 'Set automatically from where you live on the map' }, res ? 'Reservoir bonus on · ' + res : 'No reservoir next to ' + (G.uid === S.meId ? 'your' : 'their') + ' home'),
         sellerSel,
         ed ? h('button', { type: 'button', class: 'small', onclick: function () { editGrow(function (r) { r[ri].tables.forEach(function (t) { t.f = 1; t.w = 1; t.u = 1; }); }); } }, 'All upgrades') : null,
         ed ? delBtn('room-' + room.id, 'Remove room', function () { editGrow(function (r) { r.splice(ri, 1); }); }) : null),
       h('div', { class: 'tables' }, (room.tables || []).map(function (t, ti) { return tableCard(room, ri, t, ti, ed); })));
   }
   function tableCard(room, ri, t, ti, ed) {
-    var x = tableCalc(t, room);
+    var x = tableCalc(t, room, !!resAt(homeOf(G.uid)));
     return h('div', { class: 'gt' },
       h('div', { class: 'gt-top' }, h('b', null, 'Table ' + (ti + 1)),
         ed ? (S.brush ? h('button', { type: 'button', class: 'small', title: 'Fill every pot with ' + RAR[S.brush], onclick: function () { editGrow(function (r) { r[ri].tables[ti].p = [0, 0, 0, 0, 0, 0].map(function () { return S.brush; }); }); } }, 'Fill')
