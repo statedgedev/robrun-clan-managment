@@ -30,7 +30,8 @@ export async function GET(request) {
   if (!u || !u.owner) return page('Owner only', '<p>Sign in to Clan HQ with the owner account first.</p>');
   const app = process.env.DISCORD_APP_ID, missing = ['DISCORD_APP_ID', 'DISCORD_PUBLIC_KEY', 'DISCORD_BOT_TOKEN'].filter((k) => !process.env[k]);
   if (missing.length) return page('Almost there', '<p>Add these in Vercel → Settings → Environment Variables, then redeploy:</p><p>' + missing.map((k) => '<code>' + k + '</code>').join(' ') + '</p>');
-  try { await dapi('PUT', `/applications/${app}/commands`, COMMANDS); }
+  // Add or update only our commands; an existing bot keeps its own.
+  try { for (const c of COMMANDS) await dapi('POST', `/applications/${app}/commands`, c); }
   catch (e) { return page('Could not register commands', '<p>' + esc(e.message) + '</p><p>Check that the bot token and application ID are from the same Discord application.</p>'); }
   const origin = new URL(request.url).origin;
   return page('Discord bot is ready', '<p>Commands are registered: <code>/bp</code> <code>/dropoff</code> <code>/link</code> <code>/board</code>.</p>' +
